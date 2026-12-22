@@ -9,7 +9,7 @@ const MAX_RECENTS = 6;
 const MAX_ROUTES = 64;
 
 const VALID_THEME_MODES = new Set(["auto", "clock", "light", "dark"]);
-const VALID_VIEW_MODES = new Set(["matrix", "list"]);
+const VALID_VIEW_MODES = new Set(["list", "matrix"]);
 
 function defaultData() {
   return {
@@ -17,7 +17,7 @@ function defaultData() {
     recents: [],
     routes: {},
     themeMode: "auto",
-    viewMode: "matrix",
+    viewMode: "list",
   };
 }
 

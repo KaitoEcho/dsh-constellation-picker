@@ -18,6 +18,7 @@ export function renderDetailBubble(h, props) {
     card,
     routeIndex,
     rect,
+    panelRect,
     dark,
     isAuto,
     current,
@@ -35,14 +36,19 @@ export function renderDetailBubble(h, props) {
   const route = routes[safeIndex] || routes[0];
   const efforts = effortsOf({ reasoning: route?.reasoning }, locale);
 
-  const mw = 292;
-  const mh = 96 + efforts.length * 46 + (routes.length > 1 ? 62 : 0);
+  const mw = 276;
+  const mh = 96 + Math.max(efforts.length, 1) * 44 + (routes.length > 1 ? 58 : 0);
   const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const toRight = rect.left + rect.width / 2 < vw / 2;
-  let left = toRight ? rect.right + 12 : rect.left - mw - 12;
+  // Anchor cleanly outside the panel edge (choosing the side with more room)
+  // so the bubble never covers the provider sidebar or adjacent cards.
+  const anchor = panelRect || rect;
+  const spaceRight = vw - anchor.right - 12;
+  const spaceLeft = anchor.left - 12;
+  const toRight = spaceRight >= mw || spaceRight >= spaceLeft;
+  let left = toRight ? anchor.right + 10 : anchor.left - mw - 10;
   left = Math.max(12, Math.min(left, vw - mw - 12));
-  let top = rect.top - 8;
+  let top = Math.min(rect.top - 8, (panelRect ? panelRect.bottom : vh - 12) - mh);
   top = Math.max(12, Math.min(top, vh - mh - 12));
 
   return h(

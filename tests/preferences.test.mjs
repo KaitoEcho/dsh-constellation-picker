@@ -76,7 +76,7 @@ test("preferences: corrupt JSON in storage degrades cleanly to defaults", () => 
     recents: [],
     routes: {},
     themeMode: "auto",
-    viewMode: "matrix",
+    viewMode: "list",
   });
 });
 

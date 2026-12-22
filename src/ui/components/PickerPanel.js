@@ -1,6 +1,7 @@
 /**
- * Main model picker panel — command search bar, provider filter rail,
- * dual Matrix / Compact List stage, and live bottom inspector bar.
+ * Main model picker panel — seamless command search header, compact two-pane
+ * split view (provider sidebar + model list) as default, optional Constellation
+ * Matrix view, and quiet live bottom status bar.
  */
 import { dismissAction } from "../../core/interaction.js";
 import { renderIcon } from "../icons.js";
@@ -19,6 +20,7 @@ export function renderPickerPanel(h, props) {
     themeMode,
     viewMode,
     effectiveView,
+    narrow,
     panelStyle,
     query,
     activeTab,
@@ -57,8 +59,9 @@ export function renderPickerPanel(h, props) {
     dark: msg.themeDark,
   };
   const themeTitle = `${msg.themePrefix}: ${themeLabels[themeMode] || msg.themeAuto}`;
+  const useSplitSidebar = effectiveView === "list" && !narrow && (groups.length > 1 || pinnedCards.length > 0 || recentCards.length > 0);
 
-  // ── 1. Top command bar
+  // ── 1. Seamless command search header
   const topbar = h(
     "div",
     { className: "pcm-topbar" },
@@ -96,19 +99,7 @@ export function renderPickerPanel(h, props) {
       { className: "pcm-actions" },
       h(
         "div",
-        { className: "pcm-seg", role: "group", "aria-label": msg.viewMatrix },
-        h(
-          "button",
-          {
-            type: "button",
-            className: `pcm-seg-btn${viewMode === "matrix" ? " on" : ""}`,
-            title: msg.viewMatrix,
-            "aria-label": msg.viewMatrix,
-            "aria-pressed": viewMode === "matrix",
-            onClick: () => onViewChange("matrix"),
-          },
-          renderIcon(h, "grid", 13),
-        ),
+        { className: "pcm-seg", role: "group", "aria-label": msg.viewList },
         h(
           "button",
           {
@@ -120,6 +111,18 @@ export function renderPickerPanel(h, props) {
             onClick: () => onViewChange("list"),
           },
           renderIcon(h, "list", 13),
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            className: `pcm-seg-btn${viewMode === "matrix" ? " on" : ""}`,
+            title: msg.viewMatrix,
+            "aria-label": msg.viewMatrix,
+            "aria-pressed": viewMode === "matrix",
+            onClick: () => onViewChange("matrix"),
+          },
+          renderIcon(h, "grid", 13),
         ),
       ),
       h(
@@ -147,55 +150,122 @@ export function renderPickerPanel(h, props) {
     ),
   );
 
-  // ── 2. Provider filter rail
-  const rail = h(
-    "div",
-    { className: "pcm-rail", role: "tablist", "aria-label": msg.allProviders },
-    h(
-      "button",
-      {
-        type: "button",
-        role: "tab",
-        "aria-selected": activeTab === "all",
-        className: `pcm-tab${activeTab === "all" ? " on" : ""}`,
-        onClick: () => onTabChange("all"),
-      },
-      h("span", null, msg.allProviders),
-      h("span", { className: "cnt" }, String(cards.length)),
-    ),
-    pinnedCards.length > 0
-      ? h(
+  // ── 2. Provider navigation (vertical sidebar in split mode, horizontal rail in matrix/mobile)
+  const sidebar = useSplitSidebar
+    ? h(
+        "div",
+        { className: "pcm-sidebar", role: "tablist", "aria-orientation": "vertical", "aria-label": msg.allProviders },
+        h(
           "button",
           {
             type: "button",
             role: "tab",
-            "aria-selected": activeTab === "pinned",
-            className: `pcm-tab${activeTab === "pinned" ? " on" : ""}`,
-            onClick: () => onTabChange("pinned"),
+            "aria-selected": activeTab === "all",
+            className: `pcm-side-item${activeTab === "all" ? " on" : ""}`,
+            onClick: () => onTabChange("all"),
           },
-          h("span", { className: "star-ic" }, renderIcon(h, "starFilled", 11)),
-          h("span", null, msg.pinnedTab),
-          h("span", { className: "cnt" }, String(pinnedCards.length)),
-        )
-      : null,
-    recentCards.length > 0
-      ? h(
+          h("span", { className: "lb" }, msg.allProviders),
+          h("span", { className: "cnt" }, String(cards.length)),
+        ),
+        pinnedCards.length > 0
+          ? h(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": activeTab === "pinned",
+                className: `pcm-side-item${activeTab === "pinned" ? " on" : ""}`,
+                onClick: () => onTabChange("pinned"),
+              },
+              h("span", { className: "star-ic" }, renderIcon(h, "starFilled", 11)),
+              h("span", { className: "lb" }, msg.pinnedTab),
+              h("span", { className: "cnt" }, String(pinnedCards.length)),
+            )
+          : null,
+        recentCards.length > 0
+          ? h(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": activeTab === "recent",
+                className: `pcm-side-item${activeTab === "recent" ? " on" : ""}`,
+                onClick: () => onTabChange("recent"),
+              },
+              renderIcon(h, "clock", 11),
+              h("span", { className: "lb" }, msg.recentTab),
+              h("span", { className: "cnt" }, String(recentCards.length)),
+            )
+          : null,
+        groups.length > 1 ? h("div", { className: "pcm-side-sep", "aria-hidden": "true" }) : null,
+        groups.map((group) =>
+          h(
+            "button",
+            {
+              key: group.id,
+              type: "button",
+              role: "tab",
+              "aria-selected": activeTab === group.id,
+              className: `pcm-side-item${activeTab === group.id ? " on" : ""}`,
+              title: group.name,
+              onClick: () => onTabChange(group.id),
+            },
+            h("i", { className: "dot", style: { background: group.vendor.color } }),
+            h("span", { className: "lb" }, group.name),
+            h("span", { className: "cnt" }, String(group.cards.length)),
+          ),
+        ),
+      )
+    : null;
+
+  const horizontalRail = !useSplitSidebar && (groups.length > 1 || pinnedCards.length > 0 || recentCards.length > 0)
+    ? h(
+        "div",
+        { className: "pcm-rail", role: "tablist", "aria-label": msg.allProviders },
+        h(
           "button",
           {
             type: "button",
             role: "tab",
-            "aria-selected": activeTab === "recent",
-            className: `pcm-tab${activeTab === "recent" ? " on" : ""}`,
-            onClick: () => onTabChange("recent"),
+            "aria-selected": activeTab === "all",
+            className: `pcm-tab${activeTab === "all" ? " on" : ""}`,
+            onClick: () => onTabChange("all"),
           },
-          renderIcon(h, "clock", 11),
-          h("span", null, msg.recentTab),
-          h("span", { className: "cnt" }, String(recentCards.length)),
-        )
-      : null,
-    groups.length > 1 ? h("span", { className: "pcm-rail-sep", "aria-hidden": "true" }) : null,
-    groups.length > 1
-      ? groups.map((group) =>
+          h("span", null, msg.allProviders),
+          h("span", { className: "cnt" }, String(cards.length)),
+        ),
+        pinnedCards.length > 0
+          ? h(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": activeTab === "pinned",
+                className: `pcm-tab${activeTab === "pinned" ? " on" : ""}`,
+                onClick: () => onTabChange("pinned"),
+              },
+              h("span", { className: "star-ic" }, renderIcon(h, "starFilled", 11)),
+              h("span", null, msg.pinnedTab),
+              h("span", { className: "cnt" }, String(pinnedCards.length)),
+            )
+          : null,
+        recentCards.length > 0
+          ? h(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": activeTab === "recent",
+                className: `pcm-tab${activeTab === "recent" ? " on" : ""}`,
+                onClick: () => onTabChange("recent"),
+              },
+              renderIcon(h, "clock", 11),
+              h("span", null, msg.recentTab),
+              h("span", { className: "cnt" }, String(recentCards.length)),
+            )
+          : null,
+        groups.length > 1 ? h("span", { className: "pcm-rail-sep", "aria-hidden": "true" }) : null,
+        groups.map((group) =>
           h(
             "button",
             {
@@ -210,9 +280,9 @@ export function renderPickerPanel(h, props) {
             h("span", null, group.name),
             h("span", { className: "cnt" }, String(group.cards.length)),
           ),
-        )
-      : null,
-  );
+        ),
+      )
+    : null;
 
   // ── 3. Error / warning banners
   const banners =
@@ -220,12 +290,12 @@ export function renderPickerPanel(h, props) {
       ? h(
           "div",
           { className: "pcm-banners" },
-          error ? h("div", { className: "pcm-err", role: "alert" }, renderIcon(h, "alert", 14), h("span", null, error)) : null,
+          error ? h("div", { className: "pcm-err", role: "alert" }, renderIcon(h, "alert", 13), h("span", null, error)) : null,
           warnings.length
             ? h(
                 "div",
                 { className: "pcm-warn", role: "status" },
-                renderIcon(h, "alert", 14),
+                renderIcon(h, "alert", 13),
                 h(
                   "div",
                   null,
@@ -236,7 +306,7 @@ export function renderPickerPanel(h, props) {
         )
       : null;
 
-  // ── 4. Stage content (Matrix or Compact List)
+  // ── 4. Stage content (Compact List or Constellation Matrix)
   const hotCard = cursor >= 0 ? visibleCards[cursor] : null;
   const itemProps = (card) => ({
     card,
@@ -263,7 +333,6 @@ export function renderPickerPanel(h, props) {
           : msg.emptySearch;
     stageBody = h("div", { className: "pcm-empty" }, emptyText);
   } else if (effectiveView === "list" || activeTab === "pinned" || activeTab === "recent") {
-    // Compact List mode (or Pinned/Recent tab)
     const sections = [];
     if (activeTab === "pinned" || activeTab === "recent" || query.trim()) {
       sections.push({
@@ -272,15 +341,17 @@ export function renderPickerPanel(h, props) {
         color: null,
         items: visibleCards,
       });
+    } else if (activeTab !== "all") {
+      // Single provider selected in sidebar: no redundant section header needed
+      sections.push({ id: activeTab, label: null, color: null, items: visibleCards });
     } else {
-      if (activeTab === "all" && pinnedCards.length) {
+      if (pinnedCards.length) {
         const matchedPins = pinnedCards.filter((c) => visibleKeys.has(c.key));
         if (matchedPins.length) {
           sections.push({ id: "__pinned", label: msg.pinnedTab, color: "var(--pcm-star)", items: matchedPins });
         }
       }
       for (const group of groups) {
-        if (activeTab !== "all" && activeTab !== group.id) continue;
         const mine = group.cards.filter((c) => visibleKeys.has(c.key));
         if (mine.length) {
           sections.push({ id: group.id, label: group.name, color: group.vendor.color, items: mine });
@@ -315,15 +386,12 @@ export function renderPickerPanel(h, props) {
       .filter((entry) => entry.mine.length > 0);
 
     const cols = Math.max(activeGroups.length, 1);
-    const colTemplate =
-      cols === 1 ? "repeat(auto-fill, minmax(180px, 1fr))" : `repeat(${cols}, minmax(160px, 1fr))`;
-
     stageBody = h(
       "div",
       {
         className: "pcm-matrix",
         onMouseLeave: () => onHover(null),
-        style: { gridTemplateColumns: cols === 1 ? "1fr" : colTemplate },
+        style: { gridTemplateColumns: cols === 1 ? "1fr" : `repeat(${cols}, minmax(148px, 1fr))` },
       },
       activeGroups.map(({ group, mine }) =>
         h(
@@ -342,7 +410,7 @@ export function renderPickerPanel(h, props) {
               className: "pcm-cell",
               style:
                 cols === 1
-                  ? { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "8px" }
+                  ? { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))", gap: "6px" }
                   : undefined,
             },
             mine.map((card) => renderModelCard(h, itemProps(card))),
@@ -352,7 +420,7 @@ export function renderPickerPanel(h, props) {
     );
   }
 
-  // ── 5. Footer / live inspector
+  // ── 5. Quiet bottom status bar
   const footer = h(
     "div",
     { className: "pcm-footer" },
@@ -374,13 +442,6 @@ export function renderPickerPanel(h, props) {
           ]
         : h("span", { className: "routes" }, msg.emptyCatalog),
     ),
-    h(
-      "div",
-      { className: "pcm-kbd-hints", "aria-hidden": "true" },
-      h("span", { className: "pcm-kbd" }, h("kbd", null, "↑↓"), msg.hintNavigate),
-      h("span", { className: "pcm-kbd" }, h("kbd", null, "↵"), msg.hintConfirm),
-      h("span", { className: "pcm-kbd" }, h("kbd", null, "Esc"), msg.hintDismiss),
-    ),
     h("span", { className: "pcm-count" }, msg.summary(groups.length, cards.length, totalRoutes)),
   );
 
@@ -398,9 +459,9 @@ export function renderPickerPanel(h, props) {
       "aria-label": msg.dialogLabel,
     },
     topbar,
-    rail,
+    horizontalRail,
     banners,
-    h("div", { className: "pcm-viewport" }, stageBody),
+    h("div", { className: "pcm-body" }, sidebar, h("div", { className: "pcm-viewport" }, stageBody)),
     footer,
   );
 }

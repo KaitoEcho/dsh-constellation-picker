@@ -105,7 +105,7 @@ window.__ModuleLoader__.load({
       const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 600 : false));
 
       const themeMode = prefs.themeMode || "auto";
-      const viewMode = prefs.viewMode || "matrix";
+      const viewMode = prefs.viewMode || "list";
       const effectiveView = narrow ? "list" : viewMode;
       const dark =
         themeMode === "clock"
@@ -406,14 +406,14 @@ window.__ModuleLoader__.load({
             const box = panelBox({
               ...ctx,
               rect,
-              panelWidth: panelNode.offsetWidth || 860,
-              panelHeight: panelNode.offsetHeight || 460,
+              panelWidth: panelNode.offsetWidth || 580,
+              panelHeight: panelNode.offsetHeight || 380,
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
             });
             panelNode.style.position = box.position;
             panelNode.style.left = `${box.left}px`;
-            panelNode.style.maxHeight = `${box.maxHeight}px`;
+            panelNode.style.maxHeight = `${Math.min(380, box.maxHeight)}px`;
             if (box.top === null) {
               panelNode.style.top = "auto";
               panelNode.style.bottom = `${box.bottom}px`;
@@ -851,25 +851,27 @@ window.__ModuleLoader__.load({
         return h("span", { ref: rootRef, style: { display: "inline-flex", marginLeft: "auto", ...themeVars } }, triggerSlot);
       }
 
-      // Compute balanced panel geometry
+      // Compute compact, disciplined panel geometry (never overwhelms the viewport)
       const activeGroupCount = activeTab === "all" ? Math.max(groups.length, 1) : 1;
       const desiredWidth =
         effectiveView === "list"
           ? 560
           : activeGroupCount === 1
-            ? Math.min(720, Math.max(420, visibleCards.length * 190))
-            : Math.max(460, 24 + activeGroupCount * 176 + (activeGroupCount - 1) * 12);
-      const panelWidth = Math.min(880, window.innerWidth - 28, desiredWidth);
+            ? Math.min(600, Math.max(400, visibleCards.length * 176))
+            : Math.min(720, Math.max(460, 20 + activeGroupCount * 162 + (activeGroupCount - 1) * 10));
+      const panelWidth = Math.min(720, window.innerWidth - 24, desiredWidth);
       const triggerRect = triggerRef.current ? triggerRef.current.getBoundingClientRect() : null;
       const triggerCenter = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth / 2;
-      const panelLeft = Math.round(Math.min(Math.max(triggerCenter - panelWidth / 2, 14), window.innerWidth - panelWidth - 14));
-      const panelBottom = triggerRect ? Math.round(window.innerHeight - triggerRect.top + 12) : 96;
+      const panelLeft = Math.round(Math.min(Math.max(triggerCenter - panelWidth / 2, 12), window.innerWidth - panelWidth - 12));
+      const panelBottom = triggerRect ? Math.round(window.innerHeight - triggerRect.top + 10) : 96;
+      const maxH = Math.max(260, Math.min(380, window.innerHeight - panelBottom - 16));
 
       const panelStyle = {
         left: `${panelLeft}px`,
         bottom: `${panelBottom}px`,
         width: `${panelWidth}px`,
-        maxHeight: `${Math.max(320, Math.min(540, window.innerHeight - panelBottom - 16))}px`,
+        height: `${maxH}px`,
+        maxHeight: `${maxH}px`,
         transformOrigin: `50% calc(100% + ${panelBottom}px)`,
       };
 
@@ -882,6 +884,7 @@ window.__ModuleLoader__.load({
         themeMode,
         viewMode,
         effectiveView,
+        narrow,
         panelStyle,
         query,
         activeTab,
@@ -931,11 +934,13 @@ window.__ModuleLoader__.load({
       });
 
       const bubbleCard = submenu ? cardByKey.get(submenu.key) : null;
+      const panelRect = panelNodeRef.current ? panelNodeRef.current.getBoundingClientRect() : null;
       const menu = submenu && bubbleCard
         ? renderDetailBubble(h, {
             card: bubbleCard,
             routeIndex: submenu.routeIndex,
             rect: submenu.rect,
+            panelRect,
             dark,
             isAuto: themeMode === "auto",
             current,
