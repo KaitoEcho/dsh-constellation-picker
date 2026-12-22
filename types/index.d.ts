@@ -84,6 +84,32 @@ export interface PickerController {
   select(route: ModelRoute, effortId?: string): Promise<{ ok: boolean; error?: any }>;
 }
 
+/** Persisted user preferences for pins, recents, route memory, and view/theme modes. */
+export interface PreferencesState {
+  pins: string[];
+  recents: string[];
+  routes: Record<string, string>;
+  themeMode: "auto" | "clock" | "light" | "dark";
+  viewMode: "matrix" | "list";
+}
+
+export interface PreferencesStore {
+  getSnapshot(): PreferencesState;
+  subscribe(listener: () => void): () => void;
+  togglePin(cardKey: string): void;
+  isPinned(cardKey: string): boolean;
+  recordRecent(cardKey: string): void;
+  rememberRoute(cardKey: string, route: ModelRoute | string): void;
+  preferredRouteId(cardKey: string): string;
+  setThemeMode(mode: PreferencesState["themeMode"]): void;
+  setViewMode(mode: PreferencesState["viewMode"]): void;
+}
+
+export interface LocaleService {
+  getSnapshot(): { active?: string } | undefined;
+  subscribe(listener: () => void): () => void;
+}
+
 /** Props the DSH slot injects into the React UI. */
 export interface PickerProps {
   available: boolean;
@@ -91,4 +117,7 @@ export interface PickerProps {
   load(): void;
   select(selection: { provider: string; model: string; reasoningEffort?: string }): Promise<{ ok: boolean; error?: any }>;
   locked?: boolean;
+  seatMode?: boolean;
+  localeService?: LocaleService | null;
+  preferences?: PreferencesStore;
 }

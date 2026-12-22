@@ -13,6 +13,23 @@
 >
 > 验证通过则发布 0.4.4 stable；期间只修回归，不加功能。
 
+## 0.7.0 — 2026-12-22
+
+**全面架构与前端 UI 重构**
+
+- **模块化拆分**：将 1467 行单文件 `src/index.js` 拆分为 `src/core/preferences.js`、`src/core/i18n.js`、`src/ui/styles.js`、`src/ui/icons.js` 与 `src/ui/components/`（`TriggerChip` / `ModelCard` / `DetailBubble` / `PickerPanel`），`build.mjs` 仍零依赖打包为顶层零声明的双产物（`lib/client.js` 与 `client.js`）。
+- **DSH 原生主题与语言集成**：
+  - 桥接 DSH 原生 `--dsw-alias-*` 语义令牌与 `--dsw-font-family`，补齐 `corner-shape: round` 与 1080/1081/1090 浮层层级；
+  - `resolveTheme()` 新增对 `body[data-ds-dark-theme]` 的即时探测与监听，修复暗色模式卡片对比度；
+  - 接入 DSH `locale` 服务，实现中/英文实时切换。
+- **收藏、最近使用与线路记忆**：新增 `localStorage` 持久化偏好存储，支持星标收藏、MRU 最近使用（最多 6 项）、每模型首选渠道记忆及视图/主题模式持久化。
+- **全新命令式 UI 与双视图**：
+  - 顶部收敛为紧凑搜索命令栏（搜索 + 清空 + 矩阵/列表切换 + 主题 + 关闭），底部增加实时预览与快捷键提示栏；
+  - 新增横向厂商筛选轨道（全部 / 已收藏 / 最近使用 / 各厂商计数）；
+  - 支持星系矩阵与紧凑列表双视图，移动端（<600px）自动切换为单列紧凑列表；
+  - 统一 200ms/160ms 开关动效并支持 `prefers-reduced-motion`；多词搜索按相关度排序；键盘支持 `↑`/`↓`/`Ctrl+N`/`Ctrl+P`、`←`/`→` 切线路与 `Esc` 逐层退出。
+- **测试与预览**：单测增至 71 条（新增 `preferences.test.mjs`、`i18n.test.mjs` 与 `data-ds-dark-theme` 用例）；升级 `demo.html` 支持 5 份 mock 目录、宿主明暗主题与中英文切换。
+
 ## 0.6.0 — 2026-12-09
 
 **重构：三层数据模型，删除全部身份推断**

@@ -153,9 +153,35 @@ export function toProviders(cards) {
 }
 
 /**
+ * Score how well a card matches space-separated query terms.
+ * Returns -1 if any term fails to match; higher scores mean closer matches
+ * (name prefix > name substring > vendor/channel/model-id substring).
+ */
+function scoreCard(card, terms) {
+  const nameLower = String(card.name || "").toLowerCase();
+  const vendorLower = String(card.vendor?.label || "").toLowerCase();
+  const routeMeta = card.routes
+    .flatMap((route) => [route.providerName, route.channel, route.model, route.rate])
+    .join(" ")
+    .toLowerCase();
+  const full = `${nameLower} ${vendorLower} ${routeMeta}`;
+
+  let score = 0;
+  for (const term of terms) {
+    if (!full.includes(term)) return -1;
+    if (nameLower === term) score += 100;
+    else if (nameLower.startsWith(term)) score += 60;
+    else if (nameLower.includes(term)) score += 35;
+    else if (vendorLower.startsWith(term)) score += 20;
+    else score += 10;
+  }
+  return score;
+}
+
+/**
  * Filter cards. Space-separated terms, every term must match somewhere in the
  * model's name, its services or its ids — `deepseek pro` matches
- * `DeepSeek V4 Pro` on any channel.
+ * `DeepSeek V4 Pro` on any channel. Results are ranked by match relevance.
  * @param {ReturnType<typeof toCards>} cards
  * @param {string} query
  */
@@ -165,16 +191,13 @@ export function filterChoices(cards, query) {
     .split(/\s+/)
     .filter(Boolean);
   if (!terms.length) return cards;
-  return cards.filter((card) => {
-    const haystack = [
-      card.name,
-      card.vendor.label,
-      ...card.routes.flatMap((route) => [route.providerName, route.channel, route.model]),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return terms.every((term) => haystack.includes(term));
-  });
+  const scored = [];
+  for (const card of cards) {
+    const score = scoreCard(card, terms);
+    if (score >= 0) scored.push({ card, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.card.name.localeCompare(b.card.name));
+  return scored.map((entry) => entry.card);
 }
 
 /**

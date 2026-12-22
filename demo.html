@@ -2,31 +2,113 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>Model Constellation Matrix · 预览</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Model Constellation Picker · Demo</title>
 <style>
   :root { color-scheme: light; }
   html, body { margin: 0; height: 100%; }
   body {
-    font-family: ui-sans-serif, system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     background: radial-gradient(1200px 600px at 20% -10%, #eef4ff 0%, #f7f9fc 45%, #f3f5f9 100%);
     color: #0f172a;
+    transition: background-color 180ms ease, color 180ms ease;
   }
-  .stage { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 24px; box-sizing: border-box; }
+  body[data-ds-dark-theme] {
+    color-scheme: dark;
+    background: radial-gradient(1200px 600px at 20% -10%, #172033 0%, #0f1218 55%, #0c0e13 100%);
+    color: #f1f5f9;
+  }
+  .toolbar {
+    position: fixed;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    z-index: 20;
+    font-size: 12px;
+  }
+  .toolbar select,
+  .toolbar button {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    background: rgba(255, 255, 255, 0.9);
+    color: #0f172a;
+    font: inherit;
+    cursor: pointer;
+  }
+  body[data-ds-dark-theme] .toolbar select,
+  body[data-ds-dark-theme] .toolbar button {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(24, 28, 36, 0.9);
+    color: #e2e8f0;
+  }
+  .toolbar .status {
+    margin-left: auto;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11px;
+    opacity: 0.7;
+  }
+  .stage {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 24px 16px;
+    box-sizing: border-box;
+  }
   .composer {
-    width: min(880px, 96vw); background: #fff; border: 1px solid rgba(15,23,42,.08);
-    border-radius: 22px; padding: 14px 16px 10px; box-shadow: 0 18px 50px -30px rgba(15,23,42,.5);
+    width: min(860px, 100%);
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 20px;
+    padding: 14px 16px 10px;
+    box-shadow: 0 18px 50px -30px rgba(15, 23, 42, 0.45);
   }
-  .composer .line { font-size: 13px; color: #94a3b8; padding: 8px 2px 26px; }
-  .composer .foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 30px; }
-  .ghost { height: 28px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 12px; }
-  .hint { position: fixed; left: 16px; top: 12px; font: 11px/1.5 ui-monospace, monospace; color: #94a3b8; }
+  body[data-ds-dark-theme] .composer {
+    background: #171b22;
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 18px 50px -24px rgba(0, 0, 0, 0.7);
+  }
+  .composer .line {
+    font-size: 13px;
+    color: #64748b;
+    padding: 8px 2px 26px;
+  }
+  body[data-ds-dark-theme] .composer .line {
+    color: #94a3b8;
+  }
+  .composer .foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    min-height: 30px;
+  }
 </style>
 </head>
 <body>
-<div class="hint">mock: <span id="src">loading…</span> · 追加 <code>?catalog=/path/to/catalog.json</code> 可换任意模拟目录</div>
+<div class="toolbar">
+  <select id="catalog-select" aria-label="Mock catalog">
+    <option value="./demo/mock-catalog.json">Default (4 providers)</option>
+    <option value="./demo/mock-gateway-catalog.json">Gateway (Magpie + DeepSeek)</option>
+    <option value="./demo/mock-mixed-catalog.json">Mixed Gateway + Native</option>
+    <option value="./demo/mock-rate-catalog.json">Billing Rates (x4.00 / FREE)</option>
+    <option value="./demo/mock-gateway-failure.json">Provider Failure Warning</option>
+  </select>
+  <button id="theme-toggle" type="button">Host Theme: Light</button>
+  <button id="lang-toggle" type="button">Locale: zh-CN</button>
+  <span class="status" id="selection-status">ready</span>
+</div>
+
 <div class="stage">
   <div class="composer">
-    <div class="line">预览模式：模拟 DSH 输入框底部一行（右侧为模型位）。</div>
+    <div class="line">Preview composer — click the model chip at bottom-right to open Constellation Picker.</div>
     <div class="foot" id="slot"></div>
   </div>
 </div>
@@ -36,23 +118,66 @@
   import * as ReactDOM from "https://esm.sh/react-dom@18.3.1";
   import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
 
-  // Any JSON with { groups: [{ id, name, models }], current? } works here.
-  const catalogUrl = new URLSearchParams(location.search).get("catalog") || "./demo/mock-catalog.json";
-  document.getElementById("src").textContent = catalogUrl;
+  const params = new URLSearchParams(location.search);
+  const initialCatalog = params.get("catalog") || "./demo/mock-catalog.json";
+  const selectEl = document.getElementById("catalog-select");
+  if ([...selectEl.options].some((o) => o.value === initialCatalog)) {
+    selectEl.value = initialCatalog;
+  }
 
-  const catalog = await (await fetch(catalogUrl)).json();
-  let snapshot = {
-    status: "ready",
-    groups: catalog.groups || [],
-    failures: catalog.failures || [],
-    current: catalog.current || null,
-  };
-
+  let snapshot = { status: "ready", groups: [], failures: [], current: null };
   const listeners = new Set();
   const store = {
     subscribe(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     getSnapshot() { return snapshot; },
   };
+
+  let activeLocale = "zh-CN";
+  const localeListeners = new Set();
+  const localeService = {
+    subscribe(cb) { localeListeners.add(cb); return () => localeListeners.delete(cb); },
+    getSnapshot() { return { active: activeLocale }; },
+  };
+
+  const statusEl = document.getElementById("selection-status");
+  function updateStatus() {
+    const c = snapshot.current;
+    statusEl.textContent = c ? `${c.provider} / ${c.model}${c.reasoningEffort ? ` (${c.reasoningEffort})` : ""}` : "none";
+  }
+
+  async function loadCatalog(url) {
+    const catalog = await (await fetch(url)).json();
+    snapshot = {
+      status: "ready",
+      groups: catalog.groups || [],
+      failures: catalog.failures || [],
+      current: catalog.current || null,
+    };
+    updateStatus();
+    listeners.forEach((cb) => cb());
+  }
+
+  selectEl.addEventListener("change", () => loadCatalog(selectEl.value));
+
+  const themeBtn = document.getElementById("theme-toggle");
+  themeBtn.addEventListener("click", () => {
+    const isDark = document.body.hasAttribute("data-ds-dark-theme");
+    if (isDark) {
+      document.body.removeAttribute("data-ds-dark-theme");
+      themeBtn.textContent = "Host Theme: Light";
+    } else {
+      document.body.setAttribute("data-ds-dark-theme", "");
+      themeBtn.textContent = "Host Theme: Dark";
+    }
+  });
+
+  const langBtn = document.getElementById("lang-toggle");
+  langBtn.addEventListener("click", () => {
+    activeLocale = activeLocale === "zh-CN" ? "en-US" : "zh-CN";
+    document.documentElement.lang = activeLocale;
+    langBtn.textContent = `Locale: ${activeLocale}`;
+    localeListeners.forEach((cb) => cb());
+  });
 
   window.__ModuleLoader__ = {
     load(def) {
@@ -64,14 +189,7 @@
     },
   };
 
-  const slot = document.getElementById("slot");
-  const ghost = document.createElement("button");
-  ghost.className = "ghost";
-  ghost.textContent = snapshot.current ? `${snapshot.current.model} ${snapshot.current.reasoningEffort || ""}` : "请选择模型";
-  slot.appendChild(ghost);
-  const mount = document.createElement("span");
-  mount.style.display = "inline-flex";
-  slot.appendChild(mount);
+  await loadCatalog(initialCatalog);
 
   await new Promise((resolve, reject) => {
     const script = document.createElement("script");
@@ -81,27 +199,26 @@
     document.body.appendChild(script);
   });
 
+  const mount = document.createElement("span");
+  mount.style.display = "inline-flex";
+  document.getElementById("slot").appendChild(mount);
+
   createRoot(mount).render(
     React.createElement(window.__pcm.PeriodicPicker, {
       available: true,
       locked: false,
+      seatMode: true,
       directory: store,
+      localeService,
       load: () => {},
       select: (selection) => {
         snapshot = { ...snapshot, current: { ...selection } };
+        updateStatus();
         listeners.forEach((cb) => cb());
         return Promise.resolve({ ok: true });
       },
     }),
   );
-</script>
-<script>
-  window.addEventListener("error", (e) => {
-    const el = document.createElement("div");
-    el.style.cssText = "position:fixed;left:16px;top:36px;font:12px monospace;color:#b91c1c";
-    el.textContent = "预览加载失败: " + (e.message || "unknown");
-    document.body.appendChild(el);
-  });
 </script>
 </body>
 </html>

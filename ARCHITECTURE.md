@@ -88,22 +88,30 @@ interface PickerProps {
 ## 目录与文件
 
 ```
-src/core/vendor.js       厂商品牌 + 模型家族识别（纯数据 + vendorOf / modelVendor）
-src/core/classifier.js   三档分类 + 规格徽标（tierOf / badgesOf）
-src/core/reasoning.js    档位映射与文案（effortsOf / effortLabel）
-src/core/catalog.js      目录派生（toChoices / toProviders / filterChoices）
-src/adapter/controller.js 框架无关 Controller（getSnapshot / subscribe / load / select / filter）
-src/index.js             React UI + DSH 槽位注册 + 定位/动画
-lib/client.js            ⚠️ 构建产物，勿直接编辑（npm run build 生成）
-types/index.d.ts         唯一的类型契约（ModelChoice / PickerState / PickerController / PickerProps）
-build.mjs                零依赖打包：剥掉 import/export 后按顺序拼接
-demo.html                预览页，?catalog=<url> 可换任意模拟目录
-demo/mock-catalog.json   默认模拟模型目录
-tests/core.test.mjs      core 纯函数单测（node --test）
-index.js                 host 半（空实现，仅让包出现在 Loader 里）
+src/core/vendor.js             厂商品牌（纯数据 + exact-id vendorOf）
+src/core/i18n.js               双语 zh/en 文案与 DSH locale 服务解析
+src/core/reasoning.js          档位映射与文案（effortsOf / effortLabel）
+src/core/catalog.js            三层目录派生与相关度搜索（toRoutes / toCards / toProviders / filterChoices）
+src/core/preferences.js        收藏、最近使用、线路记忆、视图与主题持久化（createPreferencesStore）
+src/core/positioning.js        锚点与面板几何坐标（seatBox / panelBox / positionedBodyOrigin）
+src/core/theme.js              DSH 宿主主题探测（data-ds-dark-theme / 属性 / class / 亮度）与时段主题
+src/core/interaction.js        分层关闭判定（overlayAction / dismissAction）
+src/core/burst.js              有界 rAF 帧窗口
+src/core/containing-block.js   fixed 坐标系含块检测
+src/adapter/controller.js      框架无关 Controller（getSnapshot / subscribe / load / select / filter）
+src/ui/styles.js               DSH 原生 --dsw-alias-* 桥接令牌与明暗样式表
+src/ui/icons.js                轻量内联 SVG 图标原语
+src/ui/components/             拆分的展示组件（TriggerChip / ModelCard / DetailBubble / PickerPanel）
+src/index.js                   PeriodicPicker 编排 + PickerBoundary + DSH 槽位注册
+lib/client.js & client.js      构建产物，勿直接编辑（npm run build 生成，零顶层声明）
+types/index.d.ts               唯一的类型契约
+build.mjs                      零依赖打包：剥掉 import/export 后注入 factory 闭包
+demo.html                      交互预览页（支持切换 5 份 mock 目录、明暗宿主主题与中英文）
+tests/*.test.mjs               node --test 单测套件
+index.js                       host 半（空实现，仅让包出现在 Loader 里）
 ```
 
-构建顺序由 `build.mjs` 的 `ORDER` 决定：core → adapter → index。因为模块间符号不重名，打包就是「去 import/export 后拼接」，不引入 bundler 依赖。
+构建顺序由 `build.mjs` 的 `MODULES` 决定：core → adapter → ui → components → index。所有模块注入 `factory` 闭包内部，顶层零声明，可与其它插件安全共享 combo 脚本作用域。
 
 ## 用 Controller 替换框架
 

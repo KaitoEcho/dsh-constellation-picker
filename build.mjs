@@ -13,14 +13,22 @@ import { dirname } from "node:path";
 
 const MODULES = [
   "src/core/vendor.js",
+  "src/core/i18n.js",
   "src/core/reasoning.js",
   "src/core/catalog.js",
+  "src/core/preferences.js",
   "src/core/positioning.js",
   "src/core/burst.js",
   "src/core/containing-block.js",
   "src/core/theme.js",
   "src/core/interaction.js",
   "src/adapter/controller.js",
+  "src/ui/styles.js",
+  "src/ui/icons.js",
+  "src/ui/components/TriggerChip.js",
+  "src/ui/components/ModelCard.js",
+  "src/ui/components/DetailBubble.js",
+  "src/ui/components/PickerPanel.js",
 ];
 
 const ENTRY = "src/index.js";

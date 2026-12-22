@@ -51,6 +51,20 @@ const winWith = (colors) => ({
   getComputedStyle: (el) => ({ backgroundColor: colors.get(el) || "rgba(0, 0, 0, 0)" }),
 });
 
+test("resolveTheme: DSH body[data-ds-dark-theme] wins", () => {
+  const root = { hasAttribute: () => false, getAttribute: () => null, className: "", parentElement: null };
+  const body = {
+    hasAttribute: (name) => name === "data-ds-dark-theme",
+    getAttribute: (name) => (name === "data-ds-dark-theme" ? "" : null),
+    className: "",
+    parentElement: root,
+  };
+  assert.deepEqual(resolveTheme({ documentElement: root, body }, winWith(new Map())), {
+    dark: true,
+    source: "attribute",
+  });
+});
+
 test("resolveTheme: data-theme wins", () => {
   assert.deepEqual(resolveTheme(fakeDoc({ rootAttr: "dark" }), winWith(new Map())), { dark: true, source: "attribute" });
   assert.deepEqual(resolveTheme(fakeDoc({ bodyAttr: "light" }), winWith(new Map())), { dark: false, source: "attribute" });

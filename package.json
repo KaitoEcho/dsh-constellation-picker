@@ -1,6 +1,6 @@
 {
   "name": "dsh-constellation-picker",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A model picker for DeepSeek Harness (DSH) 模型选择器: a multi-vendor capability matrix that keeps one card per model when a gateway serves it over several channels, with reasoning depth and channel switching in a bubble.",
   "keywords": [
     "dsh",
@@ -33,8 +33,8 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/core.test.mjs tests/positioning.test.mjs tests/lifecycle.test.mjs tests/bundle.test.mjs tests/theme.test.mjs tests/interaction.test.mjs",
-    "check": "node build.mjs && node --check lib/client.js && node scripts/verify-package.mjs && node --test tests/core.test.mjs tests/positioning.test.mjs tests/lifecycle.test.mjs tests/bundle.test.mjs tests/theme.test.mjs tests/interaction.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/positioning.test.mjs tests/lifecycle.test.mjs tests/bundle.test.mjs tests/theme.test.mjs tests/interaction.test.mjs tests/preferences.test.mjs tests/i18n.test.mjs",
+    "check": "node build.mjs && node --check lib/client.js && node scripts/verify-package.mjs && node --test tests/core.test.mjs tests/positioning.test.mjs tests/lifecycle.test.mjs tests/bundle.test.mjs tests/theme.test.mjs tests/interaction.test.mjs tests/preferences.test.mjs tests/i18n.test.mjs",
     "verify": "node scripts/verify-package.mjs"
   },
   "files": [
@@ -55,11 +55,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yloong0116-png/dsh-constellation-picker.git"
+    "url": "git+https://github.com/KaitoEcho/dsh-constellation-picker.git"
   },
-  "homepage": "https://github.com/yloong0116-png/dsh-constellation-picker#readme",
+  "homepage": "https://github.com/KaitoEcho/dsh-constellation-picker#readme",
   "bugs": {
-    "url": "https://github.com/yloong0116-png/dsh-constellation-picker/issues"
+    "url": "https://github.com/KaitoEcho/dsh-constellation-picker/issues"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",

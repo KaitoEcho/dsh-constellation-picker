@@ -46,6 +46,13 @@ export function colorLuminance(color) {
 export function resolveTheme(doc, win) {
   const root = doc?.documentElement;
   const body = doc?.body;
+  // DeepSeek Harness marks dark theme directly via `body[data-ds-dark-theme]`.
+  for (const el of [body, root]) {
+    if (el?.hasAttribute?.("data-ds-dark-theme")) {
+      const val = (el.getAttribute?.("data-ds-dark-theme") || "").toLowerCase();
+      if (val !== "false" && val !== "0") return { dark: true, source: "attribute" };
+    }
+  }
   const attrOf = (el) => (el?.getAttribute?.("data-theme") || el?.getAttribute?.("data-color-mode") || "").toLowerCase();
   for (const el of [root, body]) {
     const attr = attrOf(el);

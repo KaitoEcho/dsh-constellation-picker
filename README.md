@@ -74,7 +74,7 @@ interface PickerProps {
 **1. 克隆仓库**
 
 ```bash
-git clone https://github.com/yloong0116-png/dsh-constellation-picker.git
+git clone https://github.com/KaitoEcho/dsh-constellation-picker.git
 cd dsh-constellation-picker
 ```
 

@@ -1,22 +1,28 @@
 /**
- * Model Constellation Matrix — multi-vendor model picker for the DSH composer.
+ * Model Constellation Picker — multi-vendor model picker for the DSH composer.
  *
- * Replaces the stock model chip with a matrix of (vendor × capability tier)
- * cards. Element → per-vendor roster, Low/Medium/High/Extra → reasoning effort.
+ * Replaces the stock model chip with a searchable constellation matrix / compact
+ * list, persistent pins & recents, remembered routes, and a reasoning-depth bubble.
  *
  * Contract copied from @deepseek-ai/dsh-client-ui-model-selection:
  *   slot  conversation.input.model
  *   props { available, directory (store), load(), select(selection), locked }
  */
 import { VENDORS } from "./core/vendor.js";
-import { effortsOf, effortLabel } from "./core/reasoning.js";
+import { getMessages, resolveLocale } from "./core/i18n.js";
+import { effortsOf } from "./core/reasoning.js";
 import { filterChoices, toWarnings } from "./core/catalog.js";
+import { createPreferencesStore, resolveCardRoute } from "./core/preferences.js";
 import { seatBox, panelBox, positionedBodyOrigin } from "./core/positioning.js";
 import { createBurstGuard } from "./core/burst.js";
 import { detectContainingBlock } from "./core/containing-block.js";
 import { clockDarkNow, resolveTheme } from "./core/theme.js";
-import { overlayAction, dismissAction } from "./core/interaction.js";
+import { overlayAction } from "./core/interaction.js";
 import { createPickerController } from "./adapter/controller.js";
+import { PCM_CSS } from "./ui/styles.js";
+import { renderTriggerChip } from "./ui/components/TriggerChip.js";
+import { renderDetailBubble } from "./ui/components/DetailBubble.js";
+import { renderPickerPanel } from "./ui/components/PickerPanel.js";
 
 window.__ModuleLoader__.load({
   id: "dsh-constellation-picker",
@@ -46,208 +52,18 @@ window.__ModuleLoader__.load({
     const useRef = react.useRef;
     const useSyncExternalStore = react.useSyncExternalStore;
 
-    // ─────────────────────────────────────────────── vendor configuration
-
-    // ───────────────────────────────────────────────────────────── styles
-
-    const CSS = `
-.pcm-panel{position:fixed;z-index:71;width:min(884px,calc(100vw - 28px));max-height:min(420px,calc(100vh - 32px));overflow:hidden;
-  display:flex;flex-direction:column;padding:18px 20px 12px;border-radius:24px;background:#fff;color:#0f172a;border:1px solid rgba(15,23,42,.07);
-  box-shadow:0 30px 80px -28px rgba(15,23,42,.42),0 2px 8px rgba(15,23,42,.06);
-  transform-origin:bottom center;animation:pcm-pop .34s cubic-bezier(.16,.94,.3,1.03) both;
-  font-family:var(--dsh-font-sans,ui-sans-serif,system-ui,"Segoe UI",sans-serif);scrollbar-width:none}
-.pcm-panel::-webkit-scrollbar{display:none}
-.pcm-panel.is-closing{animation:pcm-close .17s ease-in both}
-@keyframes pcm-pop{from{opacity:0;transform:translateY(16px) scale(.93)}to{opacity:1;transform:none}}
-@keyframes pcm-close{to{opacity:0;transform:translateY(10px) scale(.95)}}
-
-.pcm-head{display:flex;gap:14px;align-items:flex-start}
-.pcm-badge{width:74px;height:74px;flex:0 0 auto;border-radius:18px;display:flex;flex-direction:column;
-  justify-content:center;align-items:center;border:1px solid rgba(15,23,42,.08);transition:background .2s,box-shadow .2s}
-.pcm-badge .ic{font-size:22px;line-height:1}
-.pcm-badge .abbr{font-size:10.5px;letter-spacing:.08em;margin-top:3px;font-weight:600}
-.pcm-meta{flex:1 1 auto;min-width:0;padding-top:1px}
-.pcm-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;font-weight:600}
-.pcm-tags{display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap}
-.pcm-tag{font-size:11px;line-height:1;padding:4px 8px;border-radius:999px;background:#f1f5f9;color:#475569}
-.pcm-desc{margin-top:8px;font-size:12.5px;line-height:1.55;color:#64748b;max-width:56ch}
-.pcm-x{position:absolute;top:12px;right:14px;width:26px;height:26px;border:0;border-radius:9px;background:transparent;
-  color:#94a3b8;cursor:pointer;font-size:16px;line-height:1}
-.pcm-x:hover{background:#f1f5f9;color:#0f172a}
-
-.pcm-quick{display:flex;gap:6px;margin:13px 0 12px;flex-wrap:wrap}
-.pcm-pill{display:flex;align-items:center;gap:5px;padding:5px 9px 5px 6px;border-radius:999px;cursor:pointer;
-  border:1px solid rgba(15,23,42,.09);background:#fff;font-size:11.5px;color:#334155;transition:all .16s}
-.pcm-pill:hover{border-color:rgba(37,99,235,.42);background:#f7fbff;color:#1d4ed8}
-.pcm-pill .dot{width:7px;height:7px;border-radius:999px;flex:0 0 auto}
-
-.pcm-matrix-viewport{margin-top:2px;flex:1 1 auto;min-height:0;max-height:342px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;
-  scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent}
-.pcm-matrix-viewport::-webkit-scrollbar{width:9px;height:9px}
-.pcm-matrix-viewport::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px;border:2px solid transparent;background-clip:padding-box}
-.pcm-matrix{display:grid;gap:10px;min-width:0;padding:0 1px 1px}
-.pcm-col{display:flex;flex-direction:column;gap:6px;min-width:0}
-.pcm-colhead{display:flex;align-items:center;gap:6px;font-size:11px;color:#475569;font-weight:600;
-  padding:0 2px 5px;border-bottom:1px solid #f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pcm-colhead i{width:7px;height:7px;border-radius:999px;flex:0 0 auto}
-.pcm-colhead span{overflow:hidden;text-overflow:ellipsis}
-.pcm-colhead em{margin-left:auto;font-style:normal;font-weight:500;color:#94a3b8;font-variant-numeric:tabular-nums}
-.pcm-cell{display:flex;flex-direction:column;gap:5px}
-.pcm-card{position:relative;border-radius:11px;padding:6px 8px 7px;border:1px solid rgba(15,23,42,.1);
-  background:#fff;cursor:pointer;transition:transform .14s ease,box-shadow .16s,border-color .16s,opacity .16s;
-  overflow:hidden;text-align:left}
-.pcm-card:hover{transform:translateY(-2px);box-shadow:0 8px 18px -10px rgba(15,23,42,.4);z-index:2}
-.pcm-card .nm{display:block;font-size:11.5px;font-weight:600;line-height:1.25;overflow:hidden;
-  text-overflow:ellipsis;white-space:nowrap}
-.pcm-card .sub{display:block;font-size:9.5px;color:#94a3b8;margin-top:2px;overflow:hidden;
-  text-overflow:ellipsis;white-space:nowrap}
-.pcm-card .bd{display:flex;gap:3px;margin-top:4px;flex-wrap:wrap}
-.pcm-card .bd i{font-style:normal;font-size:9px;line-height:1;padding:2px 4px;border-radius:4px;background:rgba(15,23,42,.05);color:#64748b}
-.pcm-card.sel{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.16),0 8px 18px -10px rgba(37,99,235,.5)}
-
-.pcm-legend{display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;
-  font-size:10.5px;color:#94a3b8;flex-wrap:wrap}
-.pcm-legend .item{display:inline-flex;align-items:center;gap:5px}
-.pcm-legend i{width:6px;height:6px;border-radius:999px;display:inline-block}
-.pcm-count{margin-left:auto;font-variant-numeric:tabular-nums}
-
-.pcm-trigger{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:999px;
-  border:1px solid var(--pcm-bd,rgba(15,23,42,.1));background:var(--pcm-bg,#fff);font-size:12px;color:var(--pcm-fg,#334155);
-  cursor:pointer;transition:all .16s;white-space:nowrap;max-width:100%}
-.pcm-trigger:hover{border-color:var(--pcm-hoverbd,rgba(37,99,235,.45));color:var(--pcm-hoverfg,#1d4ed8);background:var(--pcm-hoverbg,#f7fbff)}
-.pcm-trigger .ic{font-size:11px;line-height:1}
-.pcm-trigger .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.pcm-trigger .caret{color:#94a3b8;font-size:9px;transform:translateY(1px)}
-.pcm-seat{}
-
-.pcm-menu{position:fixed;width:272px;padding:12px;border-radius:18px;background:#fff;z-index:80;
-  border:1px solid rgba(15,23,42,.08);box-shadow:0 24px 60px -22px rgba(15,23,42,.48),0 2px 8px rgba(15,23,42,.06);
-  transform-origin:var(--pcm-origin,center bottom);animation:pcm-menu-in .22s cubic-bezier(.16,.94,.3,1.03) both}
-@keyframes pcm-menu-in{from{opacity:0;transform:translateY(6px) scale(.96)}to{opacity:1;transform:none}}
-.pcm-menu-head{display:flex;gap:9px;align-items:center;padding-bottom:9px;margin-bottom:6px;border-bottom:1px solid #f1f5f9}
-.pcm-menu-head .dot{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;font-size:13px;flex:0 0 auto}
-.pcm-menu-head .nm{font-size:12.5px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pcm-menu-head .ds{font-size:10.5px;color:#94a3b8;margin-top:2px}
-.pcm-opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 9px;border:0;border-radius:11px;background:transparent;
-  cursor:pointer;text-align:left;transition:background .14s}
-.pcm-opt:hover{background:#f6f8fb}
-.pcm-opt.on{background:#eff6ff}
-.pcm-opt .lab{flex:1 1 auto;min-width:0}
-.pcm-opt .lab b{display:block;font-size:12px;font-weight:600;color:#0f172a}
-.pcm-opt.on .lab b{color:#1d4ed8}
-.pcm-opt .lab span{display:block;font-size:10.5px;color:#94a3b8;margin-top:1px}
-.pcm-bars{display:flex;align-items:flex-end;gap:2px;height:14px;flex:0 0 auto}
-.pcm-bars i{width:3px;border-radius:1.5px;background:#e2e8f0;display:block}
-.pcm-bars i.on{background:#2563eb}
-.pcm-err{padding:7px 9px;border-radius:9px;background:#fef2f2;color:#b91c1c;font-size:11px;margin-bottom:6px}
-.pcm-warn{padding:7px 9px;border-radius:9px;background:#fffbeb;color:#92400e;font-size:11px;margin-bottom:6px}
-.pcm-panel.dark .pcm-warn{background:#3a2a0a;color:#fcd34d}
-.pcm-search{margin:12px 0 2px}
-.pcm-search input{width:100%;box-sizing:border-box;height:30px;padding:0 10px;border-radius:9px;
-  border:1px solid rgba(15,23,42,.12);background:#f8fafc;font-size:12px;color:#0f172a;outline:none;
-  font-family:inherit;transition:border-color .15s,box-shadow .15s,background .15s}
-.pcm-search input::placeholder{color:#b6c2d2}
-.pcm-search input:focus{border-color:rgba(37,99,235,.5);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
-.pcm-card.hot{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
-.pcm-empty{padding:18px 4px;font-size:12px;color:#94a3b8;text-align:center}
-
-/* ── design tokens ───────────────────────────────────────────── */
-.pcm-panel.light,.pcm-menu.light{--pcm-surface:#ffffff;--pcm-surface2:#f8fafc;--pcm-border:rgba(15,23,42,.09);
-  --pcm-name:#111111;--pcm-strong:#0f172a;--pcm-text:#334155;--pcm-muted:#94a3b8;--pcm-card-muted:#94a3b8;
-  --pcm-tag-bg:#f1f5f9;--pcm-tag-fg:#475569;--pcm-hover:#f6f8fb;--pcm-glow:rgba(37,99,235,.16);
-  --pcm-menu-fg:#0f172a;--pcm-menu-muted:#64748b;--pcm-bar:#e2e8f0;--pcm-bar-on:#2563eb;--pcm-opt-on-fg:#1d4ed8}
-.pcm-panel.dark,.pcm-menu.dark{--pcm-surface:#14161a;--pcm-surface2:#e9ecf1;--pcm-border:rgba(255,255,255,.1);
-  --pcm-name:#111111;--pcm-strong:#f1f5f9;--pcm-text:#cbd5e1;--pcm-muted:#8b95a3;--pcm-card-muted:#5b6472;
-  --pcm-tag-bg:rgba(255,255,255,.07);--pcm-tag-fg:#cbd5e1;--pcm-hover:rgba(255,255,255,.06);--pcm-glow:rgba(96,165,250,.28);
-  --pcm-menu-fg:#f1f5f9;--pcm-menu-muted:#9aa5b1;--pcm-bar:#3a4150;--pcm-bar-on:#60a5fa;--pcm-opt-on-fg:#93c5fd}
-
-.pcm-panel{background:var(--pcm-surface,#fff);color:var(--pcm-text,#334155);
-  border-color:var(--pcm-border,rgba(15,23,42,.07));
-  box-shadow:0 30px 80px -28px rgba(15,23,42,.42),0 2px 8px rgba(15,23,42,.06)}
-.pcm-panel .pcm-title{color:var(--pcm-strong,#0f172a)}
-.pcm-panel .pcm-tag{background:var(--pcm-tag-bg,#f1f5f9);color:var(--pcm-tag-fg,#475569)}
-.pcm-panel .pcm-desc{color:var(--pcm-muted,#64748b)}
-.pcm-panel .pcm-colhead{color:var(--pcm-text,#475569);border-bottom-color:var(--pcm-border,#f1f5f9)}
-.pcm-panel .pcm-card{background:var(--pcm-surface2,#fff);border-color:var(--pcm-border,rgba(15,23,42,.1))}
-.pcm-panel .pcm-card .nm{color:#111111;font-size:12px;font-weight:650;letter-spacing:-.01em}
-.pcm-panel .pcm-card .sub{color:var(--pcm-card-muted,#94a3b8)}
-.pcm-panel .pcm-card .bd i{background:rgba(15,23,42,.06);color:var(--pcm-card-muted,#64748b)}
-.pcm-panel .pcm-card.sel{box-shadow:0 0 0 3px var(--pcm-glow,rgba(37,99,235,.16)),0 8px 18px -10px rgba(15,23,42,.4)}
-.pcm-panel .pcm-search input{background:var(--pcm-surface2,#f8fafc);color:var(--pcm-strong,#0f172a);
-  border-color:var(--pcm-border,rgba(15,23,42,.12))}
-.pcm-panel .pcm-search input::placeholder{color:var(--pcm-muted,#b6c2d2)}
-.pcm-panel .pcm-legend{color:var(--pcm-muted,#94a3b8);border-top-color:var(--pcm-border,#f1f5f9)}
-.pcm-panel .pcm-x,.pcm-panel .pcm-theme{color:var(--pcm-muted,#94a3b8)}
-.pcm-panel .pcm-x:hover,.pcm-panel .pcm-theme:hover{background:var(--pcm-hover,#f1f5f9);color:var(--pcm-name,#0f172a)}
-.pcm-panel.dark .pcm-search input{background:#1e2028;color:#f1f5f9;border-color:rgba(255,255,255,.14)}
-.pcm-panel.dark .pcm-search input::placeholder{color:#8b95a3}
-.pcm-panel.dark .pcm-search input:focus{background:#242833;border-color:rgba(96,165,250,.65);box-shadow:0 0 0 3px rgba(96,165,250,.18)}
-.pcm-panel.dark{box-shadow:0 30px 80px -30px rgba(0,0,0,.75),0 2px 10px rgba(0,0,0,.4)}
-.pcm-panel.dark .pcm-badge{border-color:var(--pcm-border);background-image:none}
-.pcm-panel.dark .pcm-colhead i{box-shadow:0 0 0 1px rgba(255,255,255,.12)}
-
-.pcm-menu{background:var(--pcm-surface,#fff);color:var(--pcm-text,#334155);
-  border-color:var(--pcm-border,rgba(15,23,42,.08))}
-.pcm-menu .pcm-menu-head{border-bottom-color:var(--pcm-border,#f1f5f9)}
-.pcm-menu .pcm-menu-head .nm{color:var(--pcm-name,#0f172a)}
-.pcm-menu .pcm-menu-head .ds{color:var(--pcm-muted,#94a3b8)}
-.pcm-menu .pcm-opt:hover{background:var(--pcm-hover,#f6f8fb)}
-.pcm-menu .pcm-opt.on{background:var(--pcm-glow,rgba(37,99,235,.12))}
-.pcm-menu .pcm-opt .lab b{color:var(--pcm-name,#0f172a)}
-.pcm-menu .pcm-opt .lab span{color:var(--pcm-muted,#94a3b8)}
-.pcm-menu.dark{box-shadow:0 24px 60px -22px rgba(0,0,0,.8),0 2px 8px rgba(0,0,0,.5)}
-
-.pcm-theme{position:absolute;top:12px;right:44px;width:26px;height:26px;border:0;border-radius:9px;
-  background:transparent;cursor:pointer;font-size:13px;line-height:1}
-.pcm-back{flex:0 0 auto;width:20px;height:20px;border:0;border-radius:7px;background:transparent;
-  color:var(--pcm-muted,#94a3b8);cursor:pointer;font-size:12px;line-height:1;padding:0}
-.pcm-back:hover{background:var(--pcm-hover,#f1f5f9);color:var(--pcm-menu-fg,#0f172a)}
-.pcm-routes{display:flex;flex-wrap:wrap;gap:5px;padding:2px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--pcm-border,#f1f5f9)}
-.pcm-routes-label{width:100%;font-size:10px;letter-spacing:.04em;color:var(--pcm-menu-muted,#64748b);margin-bottom:1px}
-.pcm-route{padding:3px 8px;border-radius:999px;border:1px solid var(--pcm-border,rgba(15,23,42,.1));
-  background:transparent;color:var(--pcm-menu-muted,#64748b);font-size:10.5px;line-height:1.4;cursor:pointer;
-  font-family:inherit;transition:background .14s,color .14s,border-color .14s}
-.pcm-route:hover{background:var(--pcm-hover,#f6f8fb);color:var(--pcm-menu-fg,#0f172a)}
-.pcm-route.on{background:var(--pcm-glow,rgba(37,99,235,.14));border-color:var(--pcm-bar-on,#2563eb);
-  color:var(--pcm-opt-on-fg,#1d4ed8);font-weight:600}
-
-/* bubble text must follow the menu tokens, never the always-black card name */
-.pcm-menu{color:var(--pcm-menu-fg,#0f172a)}
-.pcm-menu .pcm-menu-head .nm{color:var(--pcm-menu-fg,#0f172a)}
-.pcm-menu .pcm-menu-head .ds{color:var(--pcm-menu-muted,#64748b)}
-.pcm-menu .pcm-opt .lab b{color:var(--pcm-menu-fg,#0f172a)}
-.pcm-menu .pcm-opt .lab span{color:var(--pcm-menu-muted,#64748b)}
-.pcm-menu .pcm-opt.on .lab b{color:var(--pcm-opt-on-fg,#1d4ed8)}
-.pcm-menu .pcm-opt:focus-visible{outline:2px solid var(--pcm-bar-on,#2563eb);outline-offset:1px}
-.pcm-menu .pcm-bars i{background:var(--pcm-bar,#e2e8f0)}
-.pcm-menu .pcm-bars i.on{background:var(--pcm-bar-on,#2563eb)}
-`;
+    const sharedPrefs = createPreferencesStore();
 
     function ensureStyle() {
-      if (document.getElementById("pcm-style")) return;
+      const existing = document.getElementById("pcm-style");
+      if (existing) {
+        if (existing.textContent !== PCM_CSS) existing.textContent = PCM_CSS;
+        return;
+      }
       const style = document.createElement("style");
       style.id = "pcm-style";
-      style.textContent = CSS;
+      style.textContent = PCM_CSS;
       document.head.appendChild(style);
-    }
-
-    // ───────────────────────────────────────────────────────── components
-
-    function Bars({ bars }) {
-      const out = [];
-      for (let i = 1; i <= 4; i += 1) {
-        out.push(h("i", { key: i, className: i <= bars ? "on" : "", style: { height: `${4 + i * 2.5}px` } }));
-      }
-      return h("span", { className: "pcm-bars" }, out);
-    }
-
-    /**
-     * Name the service a route reaches, from what the host gave us and nothing
-     * else: the channel a gateway routes through, else the provider itself.
-     */
-    function serviceLabel(route) {
-      if (!route) return "";
-      return route.channel ? `${route.providerName} · ${route.channel}` : route.providerName;
     }
 
     // ─────────────────────────────────────────────────────────── picker
@@ -258,26 +74,39 @@ window.__ModuleLoader__.load({
       const load = props.load || (() => {});
       const select = props.select || (() => Promise.resolve({ ok: true }));
       const locked = props.locked === true;
-      // When the model seat was claimed, the stock button no longer exists —
-      // the chip must render inline in the toolbar instead of chasing a box.
       const seatMode = props.seatMode === true;
-      // Shared between the two possible mounts (see `apply`): the model slot
-      // owns the chip, the dock only stands in when that slot never renders.
       const registry = props.registry || null;
+      const localeService = props.localeService || null;
+      const prefsStore = props.preferences || sharedPrefs;
+
       const [superseded, setSuperseded] = useState(false);
 
       const controller = useMemo(() => createPickerController({ directory, select, load }), [directory]);
       const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+      const prefs = useSyncExternalStore(prefsStore.subscribe, prefsStore.getSnapshot);
+
+      const [locale, setLocale] = useState(() =>
+        resolveLocale(localeService, typeof document !== "undefined" ? document : null, typeof navigator !== "undefined" ? navigator : null),
+      );
+      const msg = useMemo(() => getMessages(locale), [locale]);
 
       const [open, setOpen] = useState(false);
       const [closing, setClosing] = useState(false);
-      const [hovered, setHovered] = useState(null); // choice key
+      const [hovered, setHovered] = useState(null);
       const [submenu, setSubmenu] = useState(null); // { key, routeIndex, rect }
       const [error, setError] = useState(null);
       const [seat, setSeat] = useState(null);
       const [theme, setTheme] = useState({ dark: false });
-      const [themeMode, setThemeMode] = useState("auto"); // auto | clock | light | dark
       const [clockDark, setClockDark] = useState(() => clockDarkNow());
+      const [query, setQuery] = useState("");
+      const [activeTab, setActiveTab] = useState("all");
+      const [cursor, setCursor] = useState(-1);
+      const [subCursor, setSubCursor] = useState(0);
+      const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 600 : false));
+
+      const themeMode = prefs.themeMode || "auto";
+      const viewMode = prefs.viewMode || "matrix";
+      const effectiveView = narrow ? "list" : viewMode;
       const dark =
         themeMode === "clock"
           ? clockDark
@@ -287,21 +116,11 @@ window.__ModuleLoader__.load({
               ? true
               : theme.dark;
 
-      useEffect(() => {
-        if (themeMode !== "clock") return undefined;
-        setClockDark(clockDarkNow());
-        const timer = setInterval(() => setClockDark(clockDarkNow()), 60 * 1000);
-        return () => clearInterval(timer);
-      }, [themeMode]);
-      const [query, setQuery] = useState("");
-      const [cursor, setCursor] = useState(-1);
-      const [subCursor, setSubCursor] = useState(0);
       const searchRef = useRef(null);
       const loopRef = useRef(null);
       const stateRef = useRef(null);
       const stopTimerRef = useRef(0);
       const closeTimerRef = useRef(0);
-
       const triggerRef = useRef(null);
       const rootRef = useRef(null);
       const seatNodeRef = useRef(null);
@@ -310,37 +129,69 @@ window.__ModuleLoader__.load({
       const focusRef = useRef(null);
       const openRef = useRef(open);
       openRef.current = open;
+      stateRef.current = state;
+
+      // Sync locale from DSH locale service or <html lang>
+      useEffect(() => {
+        const readLocale = () => {
+          const next = resolveLocale(
+            localeService,
+            typeof document !== "undefined" ? document : null,
+            typeof navigator !== "undefined" ? navigator : null,
+          );
+          setLocale((prev) => (prev === next ? prev : next));
+        };
+        readLocale();
+        const unsub =
+          localeService && typeof localeService.subscribe === "function" ? localeService.subscribe(readLocale) : null;
+        let langObserver = null;
+        if (typeof MutationObserver === "function" && document?.documentElement) {
+          langObserver = new MutationObserver(readLocale);
+          langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+        }
+        return () => {
+          if (typeof unsub === "function") unsub();
+          if (langObserver) langObserver.disconnect();
+        };
+      }, [localeService]);
+
+      // Track narrow viewport for responsive list fallback
+      useEffect(() => {
+        const onResize = () => setNarrow(window.innerWidth < 600);
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+      }, []);
+
+      useEffect(() => {
+        if (themeMode !== "clock") return undefined;
+        setClockDark(clockDarkNow());
+        const timer = setInterval(() => setClockDark(clockDarkNow()), 60 * 1000);
+        return () => clearInterval(timer);
+      }, [themeMode]);
 
       const themeVars = theme.dark
         ? {
-            "--pcm-fg": "#e2e8f0",
-            "--pcm-bg": "rgba(255,255,255,.07)",
-            "--pcm-bd": "rgba(255,255,255,.15)",
-            "--pcm-hoverfg": "#bfdbfe",
-            "--pcm-hoverbg": "rgba(96,165,250,.16)",
-            "--pcm-hoverbd": "rgba(147,197,253,.55)",
+            "--pcm-fg": "var(--dsw-alias-label-primary, #e2e8f0)",
+            "--pcm-bg": "var(--dsw-alias-bg-layer-2, rgba(255,255,255,.07))",
+            "--pcm-bd": "var(--dsw-alias-border-l1, rgba(255,255,255,.15))",
+            "--pcm-effort-fg": "var(--dsw-alias-label-tertiary, #94a3b8)",
+            "--pcm-hoverfg": "var(--dsw-alias-label-primary, #bfdbfe)",
+            "--pcm-hoverbg": "var(--dsw-alias-interactive-bg-hover, rgba(96,165,250,.16))",
+            "--pcm-hoverbd": "var(--dsw-alias-border-l2, rgba(147,197,253,.55))",
           }
         : {
-            "--pcm-fg": "#334155",
-            "--pcm-bg": "#ffffff",
-            "--pcm-bd": "rgba(15,23,42,.10)",
-            "--pcm-hoverfg": "#1d4ed8",
-            "--pcm-hoverbg": "#f7fbff",
-            "--pcm-hoverbd": "rgba(37,99,235,.45)",
+            "--pcm-fg": "var(--dsw-alias-label-primary, #334155)",
+            "--pcm-bg": "var(--dsw-alias-bg-base, #ffffff)",
+            "--pcm-bd": "var(--dsw-alias-border-l1, rgba(15,23,42,.10))",
+            "--pcm-effort-fg": "var(--dsw-alias-label-tertiary, #64748b)",
+            "--pcm-hoverfg": "var(--dsw-alias-state-business-primary, #1d4ed8)",
+            "--pcm-hoverbg": "var(--dsw-alias-interactive-bg-hover, #f7fbff)",
+            "--pcm-hoverbd": "var(--dsw-alias-border-l2, rgba(37,99,235,.45))",
           };
-
-      stateRef.current = state;
 
       useEffect(ensureStyle, []);
 
-      /**
-       * One chip only.
-       *
-       * The model slot and the dock are two separate registrations. When the
-       * model slot is slow to paint (cold start, new conversation), the dock
-       * fallback used to mount as well and the composer showed two chips. The
-       * seat announces itself here; the dock hides as soon as it hears that.
-       */
+      // Single-chip deduplication between model slot and dock fallback
       useEffect(() => {
         if (!registry) return undefined;
         if (seatMode) {
@@ -357,9 +208,7 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer);
       }, [registry, seatMode]);
 
-      // Auto mode follows the *host's* theme, not the OS preference. Re-read on
-      // attribute/class mutations, on media changes, and on a slow timer as a
-      // last resort for theme switches that only rewrite CSS variables.
+      // Auto theme follows DSH's effective theme (body[data-ds-dark-theme] / attrs / class / bg)
       useEffect(() => {
         if (themeMode !== "auto") return undefined;
         let alive = true;
@@ -371,7 +220,12 @@ window.__ModuleLoader__.load({
         read();
         const observer = new MutationObserver(read);
         for (const el of [document.documentElement, document.body]) {
-          if (el) observer.observe(el, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-mode"] });
+          if (el) {
+            observer.observe(el, {
+              attributes: true,
+              attributeFilter: ["class", "style", "data-ds-dark-theme", "data-theme", "data-color-mode"],
+            });
+          }
         }
         const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
         if (media?.addEventListener) media.addEventListener("change", read);
@@ -395,11 +249,9 @@ window.__ModuleLoader__.load({
         trace("picker rendered");
       }, []);
 
-      // ── seat: keep the stock chip hidden and mirror its box every frame
+      // ── seat: keep the stock chip hidden and mirror its box
       useEffect(() => {
         let hiddenNode = null;
-        // If the document itself is transformed, `position: fixed` no longer maps
-        // to viewport coordinates — fall back to absolute + scroll compensation.
         const transformedDoc = (() => {
           try {
             return detectContainingBlock(window, document);
@@ -407,13 +259,7 @@ window.__ModuleLoader__.load({
             return false;
           }
         })();
-        const seatPosition = transformedDoc ? "absolute" : "fixed";
-        /**
-         * Where does an `absolute` child of <body> actually start?
-         *  - body static  -> initial containing block: viewport origin + scroll
-         *  - body positioned (relative/absolute/...) -> body's border box, and the
-         *    scroll offset is already baked into its rect
-         */
+
         const boxOrigin = () => {
           if (!transformedDoc) return { origin: { x: 0, y: 0 }, scroll: { x: 0, y: 0 } };
           try {
@@ -443,14 +289,6 @@ window.__ModuleLoader__.load({
           resizeObserver = new ResizeObserver(() => burst(300));
         }
 
-        /**
-         * Is this node part of our own UI?
-         *
-         * The panel, the bubble and the chip are portalled to <body>, so they sit
-         * outside `rootRef` and a plain `root.contains(node)` test misses them.
-         * Without this guard the anchor search can pick one of our own cards as
-         * "the stock model button" and hide it.
-         */
         const isPickerNode = (node) => {
           for (let el = node; el && el !== document.body; el = el.parentElement) {
             if (el === rootRef.current) return true;
@@ -462,7 +300,7 @@ window.__ModuleLoader__.load({
         };
 
         const locate = () => {
-          if (seatMode) return; // the stock button is gone; the chip anchors itself
+          if (seatMode) return;
           const root = rootRef.current;
           const currentName = (() => {
             const now = stateRef.current ? stateRef.current.current : null;
@@ -478,7 +316,6 @@ window.__ModuleLoader__.load({
           if (hiddenNode && hiddenNode.isConnected && !isPickerNode(hiddenNode)) {
             const box = hiddenNode.getBoundingClientRect();
             const text = (hiddenNode.textContent || "").replace(/\s+/g, " ");
-            // Structure first: an icon-only or aria-relabelled seat must still pass.
             const structural = Boolean(
               hiddenNode.getAttribute("aria-haspopup") || hiddenNode.getAttribute("aria-expanded"),
             );
@@ -486,14 +323,10 @@ window.__ModuleLoader__.load({
               /(low|medium|high|extra|max|minimal|请选择模型|select model)/i.test(text) ||
               Boolean(currentName && text.includes(currentName));
             const sized = box.width >= 20 && box.height >= 14;
-            // Generous vertical range: during scroll the seat may sit off-screen,
-            // that alone is not a reason to drop a valid anchor.
             const near = box.bottom > -window.innerHeight && box.top < window.innerHeight * 2;
             if (sized && near && (structural || byLabel)) target = hiddenNode;
           }
           if (!target) {
-            // Structure first: the model seat is a popup-ish control that sits on
-            // the composer footer next to the textarea. Only fall back to labels.
             const scope = composerHost() || document.body;
             const candidates = [];
             for (const node of scope.querySelectorAll("button, [role='button']")) {
@@ -517,19 +350,19 @@ window.__ModuleLoader__.load({
               null;
           }
           if (!target) {
-            const dark = resolveTheme(document, window).dark;
-            setTheme((prev) => (prev.dark === dark ? prev : { dark }));
+            const nextDark = resolveTheme(document, window).dark;
+            setTheme((prev) => (prev.dark === nextDark ? prev : { dark: nextDark }));
             const seatNode = seatNodeRef.current;
             if (seatNode) seatNode.style.visibility = "hidden";
             return;
           }
-          const dark = resolveTheme(document, window).dark;
-          setTheme((prev) => (prev.dark === dark ? prev : { dark }));
+          const nextDark = resolveTheme(document, window).dark;
+          setTheme((prev) => (prev.dark === nextDark ? prev : { dark: nextDark }));
           if (hiddenNode !== target) {
             if (hiddenNode) {
-            hiddenNode.style.visibility = "";
-            hiddenNode.removeAttribute("data-pcm-hidden");
-          }
+              hiddenNode.style.visibility = "";
+              hiddenNode.removeAttribute("data-pcm-hidden");
+            }
             hiddenNode = target;
             target.style.visibility = "hidden";
             target.setAttribute("data-pcm-hidden", "1");
@@ -554,10 +387,7 @@ window.__ModuleLoader__.load({
           sync();
         };
 
-        /** One read + one write. Cheap enough to call on layout events. */
         const sync = () => {
-          // Anchor: the stock button when we are shadowing it, otherwise our own
-          // chip (inline mode) — either way the panel follows the real thing.
           const stock = seatMode ? triggerRef.current : hiddenNode;
           if (!stock || !stock.isConnected) return;
           const rect = stock.getBoundingClientRect();
@@ -576,8 +406,8 @@ window.__ModuleLoader__.load({
             const box = panelBox({
               ...ctx,
               rect,
-              panelWidth: panelNode.offsetWidth || 884,
-              panelHeight: panelNode.offsetHeight || 420,
+              panelWidth: panelNode.offsetWidth || 860,
+              panelHeight: panelNode.offsetHeight || 460,
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
             });
@@ -595,11 +425,6 @@ window.__ModuleLoader__.load({
         };
 
         let raf = 0;
-        /**
-         * Frames are only consumed inside a "burst" window: while the panel is
-         * open, or for a short time after any layout signal (DOM swap, new
-         * conversation, transition). Outside of that the loop is fully stopped.
-         */
         let burstUntil = 0;
         const startLoop = () => {
           if (raf || document.hidden) return;
@@ -624,16 +449,12 @@ window.__ModuleLoader__.load({
           burstUntil = burstGuard.next(performance.now(), ms, urgent);
           startLoop();
         };
-        // Kept for the open/close effect: panel closing still needs frames while
-        // the composer animates back.
         const stopAfter = (delay) => burst(delay);
         loopRef.current = { start: startLoop, stop: stopLoop, sync, burst, stopAfter };
 
         locate();
         sync();
 
-        // Every signal below means "the composer may have moved" — none of them
-        // changes the window size, so resize/scroll alone cannot catch them.
         const onLayoutSignal = () => burst(600);
         const onInteraction = () => burst(900);
         window.addEventListener("resize", onLayoutSignal);
@@ -652,8 +473,6 @@ window.__ModuleLoader__.load({
 
         let relocated = 0;
         const observer = new MutationObserver(() => {
-          // A new conversation swaps the whole composer subtree; the anchor may
-          // survive while its box moves. Both cases need action.
           if (!hiddenNode || !hiddenNode.isConnected) {
             if (!relocated) {
               relocated = setTimeout(() => {
@@ -687,63 +506,70 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      // ── catalog: routes (host entries) → cards (one model) → groups (provider)
+      // ── catalog + derived views
       const cards = state.cards;
-
-      const visibleCards = useMemo(() => filterChoices(cards, query), [cards, query]);
-      const visibleKeys = useMemo(() => new Set(visibleCards.map((card) => card.key)), [visibleCards]);
-
       const groups = state.providers;
-
       const warnings = toWarnings(state.failures);
-
       const current = state.current;
 
-      /** The route that matches the host's active selection, or the card's first. */
-      const activeRouteOf = (card) => {
-        const match = current
-          ? card.routes.find((route) => route.provider === current.provider && route.model === current.model)
-          : null;
-        return match || card.routes[0] || null;
-      };
+      const cardByKey = useMemo(() => {
+        const m = new Map();
+        for (const c of cards) m.set(c.key, c);
+        return m;
+      }, [cards]);
+
+      const pinSet = useMemo(() => new Set(prefs.pins || []), [prefs.pins]);
+      const pinnedCards = useMemo(
+        () => (prefs.pins || []).map((k) => cardByKey.get(k)).filter(Boolean),
+        [prefs.pins, cardByKey],
+      );
+      const recentCards = useMemo(
+        () => (prefs.recents || []).map((k) => cardByKey.get(k)).filter(Boolean),
+        [prefs.recents, cardByKey],
+      );
+
+      // Reset tab if a provider disappears or pins/recents become empty
+      useEffect(() => {
+        if (activeTab === "all") return;
+        if (activeTab === "pinned" && pinnedCards.length === 0) setActiveTab("all");
+        else if (activeTab === "recent" && recentCards.length === 0) setActiveTab("all");
+        else if (activeTab !== "pinned" && activeTab !== "recent" && !groups.some((g) => g.id === activeTab)) {
+          setActiveTab("all");
+        }
+      }, [activeTab, pinnedCards.length, recentCards.length, groups]);
+
+      const scopedCards = useMemo(() => {
+        if (activeTab === "pinned") return pinnedCards;
+        if (activeTab === "recent") return recentCards;
+        if (activeTab !== "all") {
+          const g = groups.find((item) => item.id === activeTab);
+          return g ? g.cards : [];
+        }
+        return cards;
+      }, [activeTab, pinnedCards, recentCards, groups, cards]);
+
+      const visibleCards = useMemo(() => filterChoices(scopedCards, query), [scopedCards, query]);
+      const visibleKeys = useMemo(() => new Set(visibleCards.map((c) => c.key)), [visibleCards]);
+
+      const activeRouteOf = (card) => resolveCardRoute(card, current, prefs.routes?.[card?.key]);
 
       const currentCard = useMemo(
-        () => (current ? cards.find((card) => card.routes.some((r) => r.provider === current.provider && r.model === current.model)) || null : null),
+        () =>
+          current
+            ? cards.find((card) => card.routes.some((r) => r.provider === current.provider && r.model === current.model)) || null
+            : null,
         [cards, current],
       );
 
-      /** Is this card the one that owns the active selection? */
       const ownsCurrent = (card) =>
         Boolean(
-          current &&
-            card.routes.some((route) => route.provider === current.provider && route.model === current.model),
+          current && card.routes.some((route) => route.provider === current.provider && route.model === current.model),
         );
 
-      /** Card subtitle: how many services offer it, then the reasoning depths. */
-      const sublineOf = (card) => {
-        const route = activeRouteOf(card);
-        const depth =
-          (route?.reasoning?.efforts?.length || 0) > 0 ? `${route.reasoning.efforts.length} 档思考` : "固定深度";
-        const services = card.routes.length > 1 ? `${card.routes.length} 个来源` : "";
-        return [services, depth].filter(Boolean).join(" · ");
-      };
-
-      /** Quick picks: the first card of each group, so every provider is reachable. */
-      const quickCards = useMemo(() => {
-        const picked = [];
-        for (const group of groups) {
-          if (picked.length >= 5) break;
-          const first = group.cards[0];
-          if (first && !picked.includes(first)) picked.push(first);
-        }
-        return picked;
-      }, [groups]);
-
-      const previewCard = hovered ? cards.find((c) => c.key === hovered) || currentCard : currentCard;
+      const previewCard = hovered ? cardByKey.get(hovered) || currentCard : currentCard;
       const previewRoute = previewCard ? activeRouteOf(previewCard) : null;
-      const previewVendor = previewCard ? previewCard.vendor : groups[0] ? groups[0].vendor : VENDORS.default;
 
-      // ── focus mode: lift the centred composer while the matrix is open
+      // ── focus mode: gently lift the centred composer while panel is open
       const enterFocus = () => {
         try {
           if (focusRef.current) return;
@@ -759,8 +585,6 @@ window.__ModuleLoader__.load({
           if (!wrap) return;
           const wrapRect = wrap.getBoundingClientRect();
           const toBottom = Math.round(window.innerHeight - 18 - wrapRect.bottom);
-          // Only move enough to give the panel room; a full slide to the bottom
-          // makes the composer look stranded.
           const cap = Math.round(window.innerHeight * 0.26);
           const delta = Math.min(toBottom, cap);
           if (delta < 6) return;
@@ -773,10 +597,10 @@ window.__ModuleLoader__.load({
             titles.push(node);
           }
           focusRef.current = { wrap, titles, transform: wrap.style.transform, transition: wrap.style.transition };
-          wrap.style.transition = "transform .3s cubic-bezier(.16,1,.3,1)";
+          wrap.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
           wrap.style.transform = `translateY(${delta}px)`;
           for (const node of titles) {
-            node.style.transition = "opacity .26s ease, transform .26s ease";
+            node.style.transition = "opacity 200ms ease, transform 200ms ease";
             node.style.opacity = "0";
             node.style.transform = "translateY(-10px)";
             node.style.pointerEvents = "none";
@@ -786,6 +610,7 @@ window.__ModuleLoader__.load({
           trace("focus failed", String(err && err.message ? err.message : err));
         }
       };
+
       const exitFocus = () => {
         const saved = focusRef.current;
         if (!saved) return;
@@ -804,6 +629,7 @@ window.__ModuleLoader__.load({
       };
 
       const openPanel = () => {
+        if (!available) return;
         if (closeTimerRef.current) {
           clearTimeout(closeTimerRef.current);
           closeTimerRef.current = 0;
@@ -815,6 +641,7 @@ window.__ModuleLoader__.load({
         enterFocus();
         setOpen(true);
       };
+
       const closePanel = () => {
         setSubmenu(null);
         exitFocus();
@@ -824,7 +651,7 @@ window.__ModuleLoader__.load({
           closeTimerRef.current = 0;
           setOpen(false);
           setClosing(false);
-        }, 175);
+        }, 160);
       };
 
       useEffect(() => {
@@ -851,68 +678,42 @@ window.__ModuleLoader__.load({
           } catch {
             /* ignore */
           }
-        }, 40);
+        }, 30);
         return () => clearTimeout(timer);
       }, [open]);
 
+      // Keep highlighted card scrolled into view during keyboard navigation
       useEffect(() => {
-        if (!open) return undefined;
-        const onKey = (event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            if (submenu) setSubmenu(null);
-            else closePanel();
-            return;
+        if (!open || cursor < 0) return;
+        const card = visibleCards[cursor];
+        if (!card) return;
+        const node = cardRefs.current[card.key];
+        if (node && typeof node.scrollIntoView === "function") {
+          try {
+            node.scrollIntoView({ block: "nearest", inline: "nearest" });
+          } catch {
+            /* ignore */
           }
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            const delta = event.key === "ArrowDown" ? 1 : -1;
-            if (submenu) {
-              setSubCursor((prev) => Math.max(0, prev + delta));
-              return;
-            }
-            setCursor((prev) => {
-              const next = prev + delta;
-              if (next < 0) return 0;
-              if (next > visibleCards.length - 1) return visibleCards.length - 1;
-              return next;
-            });
-            return;
-          }
-          if (event.key === "Enter") {
-            event.preventDefault();
-            if (submenu) {
-              const card = cards.find((c) => c.key === submenu.key);
-              const route = card ? card.routes[submenu.routeIndex || 0] : null;
-              const tier = route ? effortsOf({ reasoning: route.reasoning })[subCursor] : null;
-              if (route && tier) accept(route, tier.id);
-              return;
-            }
-            const card = visibleCards[cursor >= 0 ? cursor : 0];
-            if (!card) return;
-            const node = cardRefs.current[card.key] || triggerRef.current;
-            if (effortsOf({ reasoning: activeRouteOf(card)?.reasoning }).length) setSubCursor(0);
-            openCard(card, node);
-          }
-        };
-        document.addEventListener("keydown", onKey, true);
-        return () => document.removeEventListener("keydown", onKey, true);
-      }, [open, submenu, cursor, subCursor, visibleCards]);
+        }
+      }, [open, cursor, visibleCards]);
 
-      /** Switch model. Takes a route — a card can stand for several services. */
-      const accept = async (route, effortId) => {
+      const accept = async (card, route, effortId) => {
         if (!route) return;
         const selection = { provider: route.provider, model: route.model };
         if (effortId !== undefined) selection.reasoningEffort = effortId;
         try {
           const result = await select(selection);
           if (result && result.ok === false) {
-            setError(`${result.error?.code || "error"}：${result.error?.message || "切换失败"}`);
+            setError(`${result.error?.code || "error"}: ${result.error?.message || msg.switchFailed}`);
             return;
           }
         } catch (err) {
           setError(String(err && err.message ? err.message : err));
           return;
+        }
+        if (card) {
+          prefsStore.recordRecent(card.key);
+          prefsStore.rememberRoute(card.key, route);
         }
         setError(null);
         closePanel();
@@ -920,7 +721,6 @@ window.__ModuleLoader__.load({
 
       const openCard = (card, node) => {
         if (locked || !card) return;
-        // Same card again → treat as "cancel this bubble".
         if (submenu && submenu.key === card.key) {
           setSubmenu(null);
           return;
@@ -928,36 +728,96 @@ window.__ModuleLoader__.load({
         const route = activeRouteOf(card);
         if (!route) return;
         const efforts = (route.reasoning && route.reasoning.efforts) || [];
-        if (!efforts.length) {
-          accept(route);
+        // If only 1 route and no reasoning efforts, switch immediately
+        if (!efforts.length && card.routes.length <= 1) {
+          accept(card, route);
           return;
         }
         const routeIndex = Math.max(card.routes.indexOf(route), 0);
-        const rect = node.getBoundingClientRect();
+        const rect = (node || triggerRef.current)?.getBoundingClientRect() || { left: 200, right: 360, top: 200, width: 160, height: 48 };
+        setSubCursor(0);
         setSubmenu({ key: card.key, routeIndex, rect });
       };
 
-      // ── trigger
-      const trigger = h(
-        "button",
-        {
-          ref: triggerRef,
-          type: "button",
-          className: "pcm-trigger",
-          "data-pcm-trigger": "1",
-          onClick: open ? closePanel : openPanel,
-          title: "模型选择器",
-          "aria-haspopup": "dialog",
-          "aria-expanded": open,
-        },
-        h("span", { className: "ic", style: { color: (currentCard ? currentCard.vendor : VENDORS.default).color } },
-          (currentCard ? currentCard.vendor : VENDORS.default).icon),
-        h("span", { className: "nm" }, currentCard ? currentCard.name : "请选择模型"),
-        currentCard
-          ? h("span", { className: "nm", style: { color: "#94a3b8", flex: "0 0 auto" } }, `· ${effortLabel({ reasoning: activeRouteOf(currentCard)?.reasoning }, current?.reasoningEffort)}`)
-          : null,
-        h("span", { className: "caret" }, "▾"),
-      );
+      // Keyboard navigation
+      useEffect(() => {
+        if (!open) return undefined;
+        const onKey = (event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            if (submenu) setSubmenu(null);
+            else if (query) {
+              setQuery("");
+              setCursor(-1);
+            } else {
+              closePanel();
+            }
+            return;
+          }
+          const isDown = event.key === "ArrowDown" || (event.ctrlKey && event.key === "n");
+          const isUp = event.key === "ArrowUp" || (event.ctrlKey && event.key === "p");
+          if (isDown || isUp) {
+            event.preventDefault();
+            const delta = isDown ? 1 : -1;
+            if (submenu) {
+              const card = cardByKey.get(submenu.key);
+              const route = card ? card.routes[submenu.routeIndex || 0] : null;
+              const maxIdx = Math.max(effortsOf({ reasoning: route?.reasoning }, locale).length - 1, 0);
+              setSubCursor((prev) => Math.max(0, Math.min(prev + delta, maxIdx)));
+              return;
+            }
+            setCursor((prev) => {
+              if (!visibleCards.length) return -1;
+              const next = prev < 0 ? (delta > 0 ? 0 : visibleCards.length - 1) : prev + delta;
+              return Math.max(0, Math.min(next, visibleCards.length - 1));
+            });
+            return;
+          }
+          if (submenu && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+            const card = cardByKey.get(submenu.key);
+            if (card && card.routes.length > 1) {
+              event.preventDefault();
+              const delta = event.key === "ArrowRight" ? 1 : -1;
+              const nextIdx = (submenu.routeIndex + delta + card.routes.length) % card.routes.length;
+              prefsStore.rememberRoute(card.key, card.routes[nextIdx]);
+              setSubCursor(0);
+              setSubmenu((prev) => (prev ? { ...prev, routeIndex: nextIdx } : prev));
+            }
+            return;
+          }
+          if (event.key === "Enter") {
+            event.preventDefault();
+            if (submenu) {
+              const card = cardByKey.get(submenu.key);
+              const route = card ? card.routes[submenu.routeIndex || 0] : null;
+              const efforts = route ? effortsOf({ reasoning: route.reasoning }, locale) : [];
+              if (!efforts.length && route) {
+                accept(card, route);
+                return;
+              }
+              const tier = efforts[subCursor] || efforts[0];
+              if (route && tier) accept(card, route, tier.id);
+              return;
+            }
+            const card = visibleCards[cursor >= 0 ? cursor : 0];
+            if (!card) return;
+            openCard(card, cardRefs.current[card.key] || triggerRef.current);
+          }
+        };
+        document.addEventListener("keydown", onKey, true);
+        return () => document.removeEventListener("keydown", onKey, true);
+      }, [open, submenu, query, cursor, subCursor, visibleCards, cardByKey, locale]);
+
+      const trigger = renderTriggerChip(h, {
+        triggerRef,
+        open,
+        onToggle: open ? closePanel : openPanel,
+        currentCard,
+        activeRoute: currentCard ? activeRouteOf(currentCard) : null,
+        currentEffort: current?.reasoningEffort,
+        locale,
+        msg,
+      });
 
       const triggerSlot = seat
         ? createPortal(
@@ -985,317 +845,112 @@ window.__ModuleLoader__.load({
           )
         : trigger;
 
-      // A fallback chip that is no longer needed must render nothing at all.
       if (!seatMode && superseded) return null;
 
       if (!open) {
         return h("span", { ref: rootRef, style: { display: "inline-flex", marginLeft: "auto", ...themeVars } }, triggerSlot);
       }
 
-      // ── panel body
-      // The panel sizes to its columns instead of staying 884px wide with a
-      // single vendor and a field of empty space beside it.
-      const COLUMN_WIDTH = 132;
-      const COLUMN_GAP = 10;
-      const PANEL_PADDING = 40;
-      const columnCount = Math.max(groups.length, 1);
-      const contentWidth = PANEL_PADDING + columnCount * COLUMN_WIDTH + (columnCount - 1) * COLUMN_GAP;
-      const panelWidth = Math.min(884, window.innerWidth - 28, Math.max(360, contentWidth));
+      // Compute balanced panel geometry
+      const activeGroupCount = activeTab === "all" ? Math.max(groups.length, 1) : 1;
+      const desiredWidth =
+        effectiveView === "list"
+          ? 560
+          : activeGroupCount === 1
+            ? Math.min(720, Math.max(420, visibleCards.length * 190))
+            : Math.max(460, 24 + activeGroupCount * 176 + (activeGroupCount - 1) * 12);
+      const panelWidth = Math.min(880, window.innerWidth - 28, desiredWidth);
       const triggerRect = triggerRef.current ? triggerRef.current.getBoundingClientRect() : null;
       const triggerCenter = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth / 2;
       const panelLeft = Math.round(Math.min(Math.max(triggerCenter - panelWidth / 2, 14), window.innerWidth - panelWidth - 14));
       const panelBottom = triggerRect ? Math.round(window.innerHeight - triggerRect.top + 12) : 96;
 
-      const head = h(
-        "div",
-        { className: "pcm-head" },
-        h(
-          "div",
-          { className: "pcm-badge", style: { background: previewVendor.soft, boxShadow: `inset 0 0 0 1px ${previewVendor.color}33` } },
-          h("span", { className: "ic", style: { color: previewVendor.color } }, previewVendor.icon),
-          h("span", { className: "abbr", style: { color: previewVendor.ink } }, previewVendor.label),
-        ),
-        h(
-          "div",
-          { className: "pcm-meta" },
-          h(
-            "div",
-            { className: "pcm-title" },
-            previewCard ? previewCard.name : "选择模型",
-            h("span", { style: { color: "#94a3b8", fontWeight: 500, fontSize: 12.5 } }, previewVendor.label),
-          ),
-          h(
-            "div",
-            { className: "pcm-tags" },
-            previewRoute && (previewRoute.reasoning?.efforts?.length || 0) > 0
-              ? h("span", { className: "pcm-tag" }, `${previewRoute.reasoning.efforts.length} 档思考`)
-              : h("span", { className: "pcm-tag" }, "固定深度"),
-            previewCard && previewCard.routes.length > 1
-              ? h("span", { className: "pcm-tag" }, `${previewCard.routes.length} 个来源`)
-              : null,
-            previewRoute && previewRoute.rate
-              ? h("span", { className: "pcm-tag", style: { background: "#fdf4ff", color: "#a21caf" } }, `倍率 ${previewRoute.rate}`)
-              : null,
-            previewCard && ownsCurrent(previewCard)
-              ? h("span", { className: "pcm-tag", style: { background: "#eff6ff", color: "#1d4ed8" } }, "当前使用")
-              : null,
-          ),
-          h(
-            "div",
-            { className: "pcm-desc" },
-            previewCard
-              ? previewCard.routes.map((route) => route.channel || route.providerName).join(" / ")
-              : "目录里暂无可显示的模型。",
-          ),
-        ),
-      );
-
-      const quick = h(
-        "div",
-        { className: "pcm-quick", onMouseLeave: () => setHovered(null) },
-        quickCards.map((card) =>
-          h(
-            "button",
-            {
-              key: card.key,
-              type: "button",
-              className: "pcm-pill",
-              onMouseEnter: () => setHovered(card.key),
-              onClick: () => openCard(card, cardRefs.current[card.key] || triggerRef.current),
-            },
-            h("i", { className: "dot", style: { background: card.vendor.color } }),
-            h("span", null, card.name),
-          ),
-        ),
-      );
-
-      /** One model card. */
-      const cardOf = (card) => {
-        const selected = ownsCurrent(card);
-        return h(
-          "button",
-          {
-            key: card.key,
-            type: "button",
-            ref: (node) => {
-              if (node) cardRefs.current[card.key] = node;
-            },
-            className: `pcm-card${selected ? " sel" : ""}${cursor >= 0 && visibleCards[cursor] === card ? " hot" : ""}`,
-            style: {
-              background: selected ? card.vendor.soft : "#fff",
-              borderColor: selected ? "#2563eb" : `${card.vendor.color}44`,
-              boxShadow: selected ? undefined : `inset 0 0 0 1px ${card.vendor.color}12`,
-            },
-            onMouseEnter: () => setHovered(card.key),
-            onClick: () => openCard(card, cardRefs.current[card.key]),
-          },
-          h("span", { className: "nm" }, card.name),
-          h("span", { className: "sub" }, sublineOf(card)),
-        );
+      const panelStyle = {
+        left: `${panelLeft}px`,
+        bottom: `${panelBottom}px`,
+        width: `${panelWidth}px`,
+        maxHeight: `${Math.max(320, Math.min(540, window.innerHeight - panelBottom - 16))}px`,
+        transformOrigin: `50% calc(100% + ${panelBottom}px)`,
       };
 
-      const matrix = h(
-        "div",
-        { className: "pcm-matrix", onMouseLeave: () => setHovered(null), style: { gridTemplateColumns: `repeat(${Math.max(groups.length, 1)},minmax(150px,220px))` } },
-        groups.map((group) => {
-          const mine = group.cards.filter((card) => visibleKeys.has(card.key));
-          if (!mine.length) return null;
-          return h(
-            "div",
-            { key: group.id, className: "pcm-col" },
-            h(
-              "div",
-              { className: "pcm-colhead" },
-              h("i", { style: { background: group.vendor.color } }),
-              h("span", null, group.name),
-              h("em", null, `${mine.length}`),
-            ),
-            h("div", { className: "pcm-cell" }, mine.map(cardOf)),
-          );
-        }),
-      );
-
-      const matrixViewport = h("div", { className: "pcm-matrix-viewport" }, matrix);
-
-      const legend = h(
-        "div",
-        { className: "pcm-legend" },
-        h(
-          "span",
-          { className: "pcm-count" },
-          `${groups.length} 个来源 · ${cards.length} 个模型 · ${state.routes.length} 条线路`,
-        ),
-      );
-      const panel = h(
-        "div",
-        {
-          ref: panelNodeRef,
-          className: `pcm-panel ${dark ? "dark" : "light"}${closing ? " is-closing" : ""}`,
-          style: {
-            left: `${panelLeft}px`,
-            bottom: `${panelBottom}px`,
-            width: `${panelWidth}px`,
-            boxSizing: "border-box",
-            maxHeight: `${Math.max(320, window.innerHeight - panelBottom - 16)}px`,
-            transformOrigin: `50% calc(100% + ${panelBottom}px)`,
-          },
-          onMouseDown: (e) => {
-            e.stopPropagation();
-            // Clicks inside the matrix but outside the bubble pop the bubble
-            // first; the panel itself stays open.
-            if (dismissAction("panel", Boolean(submenu)) === "close-menu") setSubmenu(null);
-          },
-          role: "dialog",
-          "aria-label": "模型能力矩阵",
+      const panel = renderPickerPanel(h, {
+        panelNodeRef,
+        searchRef,
+        cardRefs,
+        dark,
+        closing,
+        themeMode,
+        viewMode,
+        effectiveView,
+        panelStyle,
+        query,
+        activeTab,
+        groups,
+        cards,
+        visibleCards,
+        visibleKeys,
+        pinnedCards,
+        recentCards,
+        pinSet,
+        cursor,
+        submenuOpen: Boolean(submenu),
+        error,
+        warnings,
+        previewCard,
+        previewRoute,
+        totalRoutes: state.routes.length,
+        msg,
+        ownsCurrent,
+        activeRouteOf,
+        onQueryChange: (val) => {
+          setQuery(val);
+          setCursor(-1);
         },
-        h(
-          "button",
-          {
-            className: "pcm-theme",
-            type: "button",
-            title: `主题：${THEME_MODE_LABEL[themeMode]}（点击切换）`,
-            "aria-label": `主题：${THEME_MODE_LABEL[themeMode]}`,
-            onClick: () =>
-              setThemeMode((mode) =>
-                mode === "auto" ? "clock" : mode === "clock" ? "light" : mode === "light" ? "dark" : "auto",
-              ),
-          },
-          THEME_MODE_ICON[themeMode],
-        ),
-        h("button", { className: "pcm-x", type: "button", onClick: closePanel, "aria-label": "关闭" }, "✕"),
-        head,
-        h(
-          "div",
-          { className: "pcm-search" },
-          h("input", {
-            ref: searchRef,
-            type: "search",
-            value: query,
-            placeholder: "搜索模型 / 来源…（↑↓ 选择，Enter 确认）",
-            onChange: (event) => {
-              setQuery(event.target.value);
-              setCursor(-1);
-            },
-          }),
-        ),
-        quick,
-        error ? h("div", { className: "pcm-err" }, error) : null,
-        warnings.length
-          ? h(
-              "div",
-              { className: "pcm-warn" },
-              warnings.map((warning) => h("div", { key: warning.id || warning.text }, warning.text)),
-            )
-          : null,
-        matrixViewport,
-        visibleCards.length === 0
-          ? h("div", { className: "pcm-empty" }, "没有匹配的模型，换个关键词试试")
-          : null,
-        legend,
-      );
+        onTabChange: (tab) => {
+          setActiveTab(tab);
+          setCursor(-1);
+          setSubmenu(null);
+        },
+        onViewChange: (mode) => prefsStore.setViewMode(mode),
+        onCycleTheme: () => {
+          const next =
+            themeMode === "auto"
+              ? "clock"
+              : themeMode === "clock"
+                ? "light"
+                : themeMode === "light"
+                  ? "dark"
+                  : "auto";
+          prefsStore.setThemeMode(next);
+        },
+        onClose: closePanel,
+        onDismissBubble: () => setSubmenu(null),
+        onHover: setHovered,
+        onOpenCard: openCard,
+        onTogglePin: (cardKey) => prefsStore.togglePin(cardKey),
+      });
 
-      let menu = null;
-      if (submenu) {
-        const card = cards.find((c) => c.key === submenu.key);
-        if (card) {
-          const routes = card.routes;
-          const routeIndex = Math.min(Math.max(submenu.routeIndex || 0, 0), Math.max(routes.length - 1, 0));
-          const route = routes[routeIndex] || routes[0];
-          const efforts = effortsOf({ reasoning: route?.reasoning });
-          const rect = submenu.rect;
-          const mw = 300;
-          const mh = 96 + efforts.length * 44 + (routes.length > 1 ? 56 : 0);
-          const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
-          let left = toRight ? rect.right + 16 : rect.left - mw - 16;
-          left = Math.max(12, Math.min(left, window.innerWidth - mw - 12));
-          let top = rect.top - 8;
-          top = Math.max(12, Math.min(top, window.innerHeight - mh - 12));
-          menu = h(
-            "div",
-            {
-              className: `pcm-menu ${dark ? "dark" : "light"}`,
-              "data-pcm-menu": "1",
-              style: { left: `${left}px`, top: `${top}px`, "--pcm-origin": toRight ? "left top" : "right top" },
-              onMouseDown: (e) => e.stopPropagation(),
-              role: "menu",
+      const bubbleCard = submenu ? cardByKey.get(submenu.key) : null;
+      const menu = submenu && bubbleCard
+        ? renderDetailBubble(h, {
+            card: bubbleCard,
+            routeIndex: submenu.routeIndex,
+            rect: submenu.rect,
+            dark,
+            isAuto: themeMode === "auto",
+            current,
+            subCursor,
+            locale,
+            msg,
+            onClose: () => setSubmenu(null),
+            onSwitchRoute: (index, item) => {
+              prefsStore.rememberRoute(bubbleCard.key, item);
+              setSubCursor(0);
+              setSubmenu((prev) => (prev ? { ...prev, routeIndex: index } : prev));
             },
-            h(
-              "div",
-              { className: "pcm-menu-head" },
-              h(
-                "button",
-                {
-                  className: "pcm-back",
-                  type: "button",
-                  title: "返回模型列表",
-                  "aria-label": "返回模型列表",
-                  onClick: () => setSubmenu(null),
-                },
-                "←",
-              ),
-              h(
-                "div",
-                { className: "dot", style: { background: card.vendor.soft, color: card.vendor.ink } },
-                card.vendor.icon,
-              ),
-              h(
-                "div",
-                { style: { minWidth: 0 } },
-                h("div", { className: "nm" }, card.name),
-                h(
-                  "div",
-                  { className: "ds" },
-                  [serviceLabel(route), route?.rate, "思考深度"].filter(Boolean).join(" · "),
-                ),
-              ),
-            ),
-            // One model, several services: pick which one to send the request to.
-            routes.length > 1
-              ? h(
-                  "div",
-                  { className: "pcm-routes" },
-                  h("div", { className: "pcm-routes-label" }, "来源"),
-                  routes.map((item, index) =>
-                    h(
-                      "button",
-                      {
-                        key: `${item.provider}/${item.model}`,
-                        type: "button",
-                        className: `pcm-route${index === routeIndex ? " on" : ""}`,
-                        title: `${item.providerName} · ${item.model}`,
-                        onClick: () => {
-                          setSubCursor(0);
-                          setSubmenu((prev) => (prev ? { ...prev, routeIndex: index } : prev));
-                        },
-                      },
-                      serviceLabel(item),
-                    ),
-                  ),
-                )
-              : null,
-            efforts.map((tier) => {
-              const on =
-                Boolean(current) &&
-                route &&
-                current.provider === route.provider &&
-                current.model === route.model &&
-                (current.reasoningEffort === tier.id ||
-                  (tier.id === undefined && current.reasoningEffort === undefined));
-              return h(
-                "button",
-                {
-                  key: String(tier.id) + tier.label,
-                  type: "button",
-                  className: `pcm-opt${on ? " on" : ""}`,
-                  onClick: () => accept(route, tier.id),
-                },
-                h("span", { className: "lab" }, h("b", null, tier.label), h("span", null, tier.sub)),
-                h(Bars, { bars: tier.bars }),
-              );
-            }),
-          );
-        }
-      }
+            onSelectEffort: (route, effortId) => accept(bubbleCard, route, effortId),
+          })
+        : null;
 
       return h(
         "span",
@@ -1307,7 +962,6 @@ window.__ModuleLoader__.load({
             null,
             h("div", {
               className: "pcm-overlay",
-              style: { position: "fixed", inset: 0, zIndex: 70, background: "rgba(15,23,42,.12)" },
               onMouseDown: () => {
                 if (overlayAction(Boolean(submenu)) === "close-menu") setSubmenu(null);
                 else closePanel();
@@ -1320,10 +974,6 @@ window.__ModuleLoader__.load({
         ),
       );
     }
-
-    /** Theme modes for the panel theme control, in cycle order. */
-    const THEME_MODE_LABEL = { auto: "跟随 DSH 主题", clock: "跟随系统时间", light: "白昼", dark: "黑夜" };
-    const THEME_MODE_ICON = { auto: "◐", clock: "⏱", light: "☀", dark: "☾" };
 
     /** Keeps a render crash inside the picker: the composer keeps working. */
     class PickerBoundary extends react.Component {
@@ -1367,6 +1017,12 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       trace("apply() entered");
       const msgOf = (error) => String(error && error.message ? error.message : error);
+      let localeService = null;
+      try {
+        localeService = typeof ctx.get === "function" ? ctx.get("locale") : null;
+      } catch {
+        localeService = null;
+      }
 
       const mountSeat = (scope, slotName, sessions, registry) => {
         const models = scope.modelDirectories;
@@ -1403,6 +1059,7 @@ window.__ModuleLoader__.load({
                 ...slotProps,
                 seatMode: slotName === "conversation.input.model",
                 registry,
+                localeService,
               }),
           ),
         );
@@ -1415,11 +1072,9 @@ window.__ModuleLoader__.load({
           let sessions = null;
           try {
             sessions = scope.sessions;
-          } catch (error) {
+          } catch {
             sessions = null;
           }
-          // One picker per composer. `registry` is how the two possible mounts
-          // (model slot, dock fallback) know about each other.
           const registry = { seat: false };
           let dockMounted = false;
           const mountDock = () => {
@@ -1433,10 +1088,6 @@ window.__ModuleLoader__.load({
           };
           try {
             mountSeat(scope, "conversation.input.model", sessions, registry);
-            // The model slot may take a while to paint on a cold start. Poll for
-            // the seat announcing itself rather than for a chip in the DOM: a
-            // missing chip at second 1.5 is not proof the slot is unusable, and
-            // mounting the dock on that guess produced two chips side by side.
             const awaitSeat = (attempt) => {
               setTimeout(() => {
                 if (registry.seat || dockMounted) return;
