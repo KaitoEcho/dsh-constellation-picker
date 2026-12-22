@@ -756,6 +756,12 @@ export const PCM_CSS = `
   width: 276px;
   padding: 10px;
   border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pcm-scroll) transparent;
   background: var(--pcm-surface);
   backdrop-filter: blur(26px) saturate(155%);
   -webkit-backdrop-filter: blur(26px) saturate(155%);
@@ -828,6 +834,11 @@ export const PCM_CSS = `
   padding: 0 0 8px;
   margin-bottom: 5px;
   border-bottom: 1px solid var(--pcm-border);
+  max-height: 132px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pcm-scroll) transparent;
 }
 .pcm-routes-label {
   width: 100%;

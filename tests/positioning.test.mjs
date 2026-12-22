@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { seatBox, panelBox, positionedBodyOrigin } from "../src/core/positioning.js";
+import { seatBox, panelBox, positionedBodyOrigin, bubbleBox } from "../src/core/positioning.js";
 
 test("seatBox: viewport mode passes rect through unchanged", () => {
   const box = seatBox({ left: 100, top: 200, width: 180, height: 28 }, { transformed: false, scrollX: 50, scrollY: 900 });
@@ -101,4 +101,28 @@ test("seatBox + positionedBodyOrigin: border is compensated exactly once", () =>
   const box = seatBox({ left: 100, top: 200, width: 180, height: 28 }, ctx);
   assert.equal(box.left, 100 - 10);
   assert.equal(box.top, 200 - 11);
+});
+
+test("bubbleBox: aligns bottom flush with panel and never overflows bottom of viewport", () => {
+  const box = bubbleBox({
+    panelRect: { left: 420, right: 980, top: 440, bottom: 820 },
+    rect: { left: 580, right: 960, top: 520, bottom: 554 },
+    viewportWidth: 1400,
+    viewportHeight: 900,
+  });
+  assert.equal(box.left, 990); // 980 + 10 gap, fits on right
+  assert.equal(box.bottom, 80); // 900 - 820, flush with panel bottom
+  assert.ok(box.bottom + box.maxHeight <= 900 - 12);
+});
+
+test("bubbleBox: flips to left when right side is tight and clamps in short viewports", () => {
+  const box = bubbleBox({
+    panelRect: { left: 500, right: 1060, top: 20, bottom: 390 },
+    rect: { left: 660, right: 1040, top: 100, bottom: 134 },
+    viewportWidth: 1200,
+    viewportHeight: 420,
+  });
+  assert.equal(box.left, 214); // 500 - 276 - 10
+  assert.equal(box.bottom, 12);
+  assert.equal(box.maxHeight, 396); // 420 - 12 - 12
 });
