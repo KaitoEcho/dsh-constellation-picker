@@ -77,7 +77,7 @@ export function renderDetailBubble(h, props) {
       ),
       h(
         "div",
-        { style: { minWidth: 0, flex: "1 1 auto" } },
+        { className: "pcm-menu-title" },
         h("div", { className: "nm" }, card.name),
         h(
           "div",

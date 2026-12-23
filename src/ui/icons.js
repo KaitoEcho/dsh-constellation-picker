@@ -33,6 +33,8 @@ export function renderIcon(h, name, size = 14) {
       return svg(h, size, h("path", { d: "M4 4l8 8M12 4l-8 8" }));
     case "chevronDown":
       return svg(h, size, h("path", { d: "M4 6l4 4 4-4" }));
+    case "chevronRight":
+      return svg(h, size, h("path", { d: "M6 4l4 4-4 4" }));
     case "arrowLeft":
       return svg(h, size, h("path", { d: "M10.5 3.5L6 8l4.5 4.5" }));
     case "check":

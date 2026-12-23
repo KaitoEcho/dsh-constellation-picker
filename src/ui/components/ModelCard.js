@@ -1,7 +1,9 @@
 /**
- * Model item renderer — supports both Matrix Card and Compact List Row layouts.
+ * Model item renderer — clean flat tiles (default 2-column Bento grid)
+ * and matrix cards. Avoids nested bordered boxes: vendor identity is carried
+ * by a single 6px dot, and capability metadata renders as quiet typography.
  */
-import { renderIcon } from "../icons.js";
+import { renderIcon, renderEffortBars } from "../icons.js";
 
 function metaParts(card, activeRoute, msg) {
   const parts = [];
@@ -27,7 +29,7 @@ function pinButton(h, { pinned, onTogglePin, msg }) {
       },
       onMouseDown: (e) => e.stopPropagation(),
     },
-    renderIcon(h, pinned ? "starFilled" : "star", 12),
+    renderIcon(h, pinned ? "starFilled" : "star", 13),
   );
 }
 
@@ -42,20 +44,21 @@ export function renderModelCard(h, props) {
       type: "button",
       ref: cardRef,
       className: `pcm-card${selected ? " sel" : ""}${hot ? " hot" : ""}`,
-      style: { "--pcm-brand": card.vendor.color },
       onMouseEnter: onHover,
       onClick: onOpen,
     },
     h(
       "div",
       { className: "pcm-card-top" },
+      h("span", { className: "dot", style: { background: card.vendor.color } }),
       h("span", { className: "nm" }, card.name),
+      selected ? h("span", { className: "active-check" }, renderIcon(h, "check", 13)) : null,
       pinButton(h, { pinned, onTogglePin, msg }),
     ),
     h(
       "span",
       { className: "sub" },
-      h("span", null, metaParts(card, activeRoute, msg)),
+      h("span", { className: "meta-txt" }, metaParts(card, activeRoute, msg)),
       rate ? h("span", { className: "rate-inline" }, rate) : null,
     ),
   );
@@ -64,6 +67,9 @@ export function renderModelCard(h, props) {
 export function renderModelRow(h, props) {
   const { card, activeRoute, selected, hot, pinned, cardRef, onHover, onOpen, onTogglePin, msg } = props;
   const rate = activeRoute?.rate || "";
+  const depthCount = activeRoute?.reasoning?.efforts?.length || 0;
+  const routeCount = card.routes.length;
+  const miniBars = depthCount > 0 ? Math.min(4, Math.max(1, depthCount)) : 0;
 
   return h(
     "button",
@@ -71,19 +77,41 @@ export function renderModelRow(h, props) {
       key: card.key,
       type: "button",
       ref: cardRef,
-      className: `pcm-row${selected ? " sel" : ""}${hot ? " hot" : ""}`,
+      className: `pcm-tile${selected ? " sel" : ""}${hot ? " hot" : ""}`,
       onMouseEnter: onHover,
       onClick: onOpen,
     },
-    h("span", { className: "dot", style: { background: card.vendor.color } }),
-    h("span", { className: "nm" }, card.name),
     h(
-      "span",
-      { className: "meta" },
-      rate ? h("span", { className: "rate-inline" }, rate) : null,
-      h("span", null, metaParts(card, activeRoute, msg)),
+      "div",
+      { className: "pcm-tile-head" },
+      h("span", { className: "dot", style: { background: card.vendor.color } }),
+      h("span", { className: "nm" }, card.name),
       selected ? h("span", { className: "active-check" }, renderIcon(h, "check", 13)) : null,
+      pinButton(h, { pinned, onTogglePin, msg }),
     ),
-    pinButton(h, { pinned, onTogglePin, msg }),
+    h(
+      "div",
+      { className: "pcm-tile-foot" },
+      h(
+        "span",
+        { className: "pcm-tile-meta" },
+        routeCount > 1 ? h("span", { className: "meta-route" }, msg.routeCount(routeCount)) : null,
+        routeCount > 1 ? h("span", { className: "meta-sep", "aria-hidden": "true" }, "·") : null,
+        miniBars > 0
+          ? h(
+              "span",
+              { className: "meta-depth", title: msg.depthCount(depthCount) },
+              renderEffortBars(h, miniBars),
+              h("span", null, msg.depthCount(depthCount)),
+            )
+          : h("span", { className: "meta-fixed" }, msg.fixedDepth),
+      ),
+      h(
+        "span",
+        { className: "pcm-tile-right" },
+        rate ? h("span", { className: "rate-inline" }, rate) : null,
+        h("span", { className: "pcm-row-chev", "aria-hidden": "true" }, renderIcon(h, "chevronRight", 12)),
+      ),
+    ),
   );
 }

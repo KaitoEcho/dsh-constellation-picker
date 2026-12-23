@@ -406,14 +406,14 @@ window.__ModuleLoader__.load({
             const box = panelBox({
               ...ctx,
               rect,
-              panelWidth: panelNode.offsetWidth || 580,
-              panelHeight: panelNode.offsetHeight || 380,
+              panelWidth: panelNode.offsetWidth || 588,
+              panelHeight: panelNode.offsetHeight || 404,
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
             });
             panelNode.style.position = box.position;
             panelNode.style.left = `${box.left}px`;
-            panelNode.style.maxHeight = `${Math.min(380, box.maxHeight)}px`;
+            panelNode.style.maxHeight = `${Math.min(404, box.maxHeight)}px`;
             if (box.top === null) {
               panelNode.style.top = "auto";
               panelNode.style.bottom = `${box.bottom}px`;
@@ -855,16 +855,16 @@ window.__ModuleLoader__.load({
       const activeGroupCount = activeTab === "all" ? Math.max(groups.length, 1) : 1;
       const desiredWidth =
         effectiveView === "list"
-          ? 560
+          ? 588
           : activeGroupCount === 1
-            ? Math.min(600, Math.max(400, visibleCards.length * 176))
+            ? Math.min(620, Math.max(420, visibleCards.length * 176))
             : Math.min(720, Math.max(460, 20 + activeGroupCount * 162 + (activeGroupCount - 1) * 10));
       const panelWidth = Math.min(720, window.innerWidth - 24, desiredWidth);
       const triggerRect = triggerRef.current ? triggerRef.current.getBoundingClientRect() : null;
       const triggerCenter = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth / 2;
       const panelLeft = Math.round(Math.min(Math.max(triggerCenter - panelWidth / 2, 12), window.innerWidth - panelWidth - 12));
       const panelBottom = triggerRect ? Math.round(window.innerHeight - triggerRect.top + 10) : 96;
-      const maxH = Math.max(260, Math.min(380, window.innerHeight - panelBottom - 16));
+      const maxH = Math.max(260, Math.min(404, window.innerHeight - panelBottom - 16));
 
       const panelStyle = {
         left: `${panelLeft}px`,
